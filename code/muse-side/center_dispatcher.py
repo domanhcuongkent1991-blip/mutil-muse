@@ -866,6 +866,12 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
                 del by_room[room]
     if not by_room:
         return None
+    try:
+        import center_wake_log as _wlog
+        for _room in by_room:
+            _wlog.record(root, account_id, _room, "eligible")
+    except Exception:
+        pass
     rooms = sorted(by_room, key=lambda r: (
         0 if _room_is_owner(r, by_room[r], account_id) else 1,
         by_room[r][0]["seq"]))
@@ -1204,6 +1210,12 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
     với ``holder`` trong plan ``center_chats`` (D15)."""
     deps = deps or {}
     root = Path(root)
+    # (Dot 4-7 tich hop 29/11) Canh bao ket + so danh thuc.
+    try:
+        import center_stuck_check as _stuck
+        _stuck.write_alerts(root, account_id)
+    except Exception:
+        pass
     log_fn = deps.get("log_fn") or _default_log
     alert_fn = deps.get("alert_fn") or _default_alert
     worker_fn = deps.get("worker_fn")
