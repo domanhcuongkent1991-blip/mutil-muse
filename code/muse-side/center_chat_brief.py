@@ -345,7 +345,13 @@ def build_brief(root, account_id, room, seqs, now=None,
             claim_info.get("wake_id") if claim_info else "(không có)"))
         lines.append("- dedupe_key phần 1: %s"
                      % chat_dedupe_key(account_id, room, seqs, part=1))
-        return "\n".join(lines) + "\n"
+        brief_text = "\n".join(lines)
+    try:
+        import center_brief_measure as _measure
+        _measure.record(root, "chat", brief_text)
+    except Exception:
+        pass
+    return brief_text + "\n"
 
     lines = []
     lines.append("=== BAN TOM TAT CHAT TRUNG TAM (T3h) ===")
