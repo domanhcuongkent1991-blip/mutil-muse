@@ -1201,6 +1201,30 @@ def _check_slow_assignees(root, account_id, own, now, log_fn):
 
 # --- Chu kỳ chính (1 tài khoản) ---
 
+def _write_stuck_alerts(root, account_id, log_fn=None):
+    """Ghi canh bao ket; loi cua checker phai hien ra log + file
+    canh bao, khong nuot im lang (sua 29/11)."""
+    try:
+        import center_stuck_check as _stuck
+        return _stuck.write_alerts(root, account_id)
+    except Exception as exc:  # noqa: BLE001 - canh bao la phu, chu ky la chinh
+        if callable(log_fn):
+            log_fn("center_stuck_check account=%s loi: %s: %s"
+                   % (account_id, type(exc).__name__, exc))
+        result = {
+            "account": account_id,
+            "checked_at": now_epoch(),
+            "alerts": [{"kind": "stuck_check_error",
+                        "error": type(exc).__name__}],
+        }
+        try:
+            atomic_write_json(Path(root) / "center_stuck_alerts.json",
+                              result)
+        except Exception:  # noqa: BLE001 - da ghi log o tren
+            pass
+        return result
+
+
 def run_cycle_for_account(root, account_id, deps=None, now=None):
     """Chạy 1 chu kỳ dispatcher cho 1 tài khoản. Trả về dict thống kê
     (chỉ số đếm + task_id đã đánh thức + holder claim việc vừa giữ,
@@ -1210,14 +1234,10 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
     với ``holder`` trong plan ``center_chats`` (D15)."""
     deps = deps or {}
     root = Path(root)
-    # (Dot 4-7 tich hop 29/11) Canh bao ket + so danh thuc.
-    try:
-        import center_stuck_check as _stuck
-        _stuck.write_alerts(root, account_id)
-    except Exception:
-        pass
     log_fn = deps.get("log_fn") or _default_log
     alert_fn = deps.get("alert_fn") or _default_alert
+    # (Dot 4-7 tich hop 29/11) Canh bao ket + so danh thuc.
+    _write_stuck_alerts(root, account_id, log_fn=log_fn)
     worker_fn = deps.get("worker_fn")
     if now is None:
         now_fn = deps.get("now_fn")
