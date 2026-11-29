@@ -1,0 +1,512 @@
+{
+  "name": "pc-manifest-29-11",
+  "entries": [
+    {
+      "path": "pc/__init__.py",
+      "sha256": "3658af218eba28d8d6ca77b04dd8eb7c17563b6c80392974c5857faaac19ea2a",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/center/__init__.py",
+      "sha256": "b2a148e320c078bd2630cda21c07edf8142cd821dff08ae56818313bf3a09b92",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/center/backup_runner.py",
+      "sha256": "0209c57f3aac16ccdbde0f73673f4987b9518ae856b9e2270b53b351e3d4a710",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/center/center_health_check.py",
+      "sha256": "842e55c57555334090b6120dbc9a5d31ec59e6dc8ffe7c2f555f62e0d71d1e48",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/center/center_store.py",
+      "sha256": "745f40a10f696af4bed03bd05b193996c03b441adbdaa2665e561b686fb559c9",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/center/prune_runner.py",
+      "sha256": "b3ef593bb44d694021d57ca466d6e21eae49dddb71fdce3a660700be121158e9",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/config.py",
+      "sha256": "2e3b2830769d8e78ea61737a9a8bc2eee4e1caf77318dcc605a2b40deaf0c258",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/__init__.py",
+      "sha256": "0711e66a34ebbb857e5f70b0ab7bc8496cf33cdda5f8ba091190d4309018e3ce",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/dedupe.py",
+      "sha256": "e516ef8806b95ecf2812347c8a2066e7c4c87c9842bd112e37fd52143c99a643",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/ear_main.py",
+      "sha256": "9362040482f319e85f7dc55cff569b954c3ad63c2bf052d46c14194c6b731fc8",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/parse_telegram.py",
+      "sha256": "4124514332a7d94f374640e987e2fb47bcada1fd0d59881e40ec736a0f6e077d",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/parse_zalo.py",
+      "sha256": "65fadf79e8ed6351052d810806854cd1e3ca748cb6e6f0b1a82bcaa2e7da92fb",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/poller.py",
+      "sha256": "01ec1c331310a70a2f4debec523e7988c39e1ffebd00c9fc7368a8f1c0d45e07",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/queue_store.py",
+      "sha256": "3bf44dcd8c004316980053c485fc3aa40bd8ea07de6194d5ad7d7269c6806b6e",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/singleton.py",
+      "sha256": "e85af9ff350294204b474526bcd7223ac3968fc9bec2af75afedca66d0d188ca",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/state.py",
+      "sha256": "e107812132f35bd7bc6186ed0a95af08ab5dd24bfc9b66529f3bb0546e407925",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ear/telegram_poller.py",
+      "sha256": "d340e8d4ac82dbb60ffe36043b3a1942f1bbb519584cfa3703a4d06bd3866f9c",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/gateway/__init__.py",
+      "sha256": "facbe07fce97b9dcdba06194c69f9646cf44ee9cd82023a4b2cea97bbe6a7aec",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/gateway/gateway_main.py",
+      "sha256": "59fed41d9bca6a7c3c2e9e81d1ce4a318e4d7ad7c9b136d4c4ee49e675a4d374",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/sync_receiver/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/sync_receiver/receiver_main.py",
+      "sha256": "e2530fdc689b875a681f3e82f28df6771916a6574556c7bfed3f52e175b2dfce",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/set_ui_password.py",
+      "sha256": "9da93da2e381c6accec1f5c76c4b0dc88eccd18efb87d13b9736c35384d1a97c",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/set_view_secret_password.py",
+      "sha256": "f9e41ea462d7a06236ae6ccf6842fda4ebebf83c5d3e410aa4216c58e5c16b10",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/transfers.py",
+      "sha256": "8ea9952eb8af26e49a35d2efb08623d03370756c46d04a6dcfaa1add7f763001",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_app.py",
+      "sha256": "5aeb2ce4ff98d519a257fb62aaaa0e212417115b7297851e48793fea220f4bf3",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_auth.py",
+      "sha256": "982fa8e67893a9e0fd67711d8ca7aa18c935ff7ebb6f81157a5a3715b9924ebf",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_main.py",
+      "sha256": "ce80df7f1b666bc3f9f888e62b3b1a1f29cbb27d5e8fea8236e884196ca2bbf3",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_pages.py",
+      "sha256": "f9dadee78565190785a238fc8876177f46f20fffa5889bf061272877243ab864",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_static.py",
+      "sha256": "19ffbb6c372e040f6b13beca908514a5444d5ec993cc4e162649eb1f820a30e1",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/ui_store.py",
+      "sha256": "5f082bf19e34bac4311c59ee9ac8554a323a0e0b62f831e27cf7ff9b3fc76a23",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "pc/ui/verify_token.py",
+      "sha256": "0c869ead923051b2509a2e43f04382174b9c3e8d7e74ff2189a99c4ef09457ce",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_file_b3.py",
+      "sha256": "9a3b7a09f8600ea984eacaf5eaa2545f77fe5866cc9dc0d1aa0cd28960688e42",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_file_preview_a.py",
+      "sha256": "0b31d96aaf654462d002fb2ae10e70adde601b2f01cf1c3665fc80fc46222009",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_fix_21_11_pc.py",
+      "sha256": "0324648359a4be4288cdbee761d3ca1c2edc9c36253979d640c00f9804b3ea2d",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_http.py",
+      "sha256": "0afb0fbf9576213681ec068b28afe0aaaf73e15111bf46b850c59212851872e5",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_khung_chat_b2.py",
+      "sha256": "99d1fac2ea96a575dc5b9c7ea5dd5e744db96f16a5bf2b9be731ea1f54695e31",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_muse_side.py",
+      "sha256": "07b7bd3dd734bd492145f9fb76f8a90657bed900257507f408ec5b66e52d96c7",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_shared_links.py",
+      "sha256": "c150235d393b6f2e674856accdd682d649c7e8eaddd98b74d7d6d65259cdd902",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_b.py",
+      "sha256": "c027f403942c73f42663176318f249f6702c5ceb48316728874d0ba7c5afeff0",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_c.py",
+      "sha256": "6af053c92120407ba0b07375df963bf55b8f0cc307c5cbf621a8dc38a1591e37",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_e.py",
+      "sha256": "de16dd9887afca2d4904fccaaa1f0745ebeb0ca301c77950a9a59db47cfd6395",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3b.py",
+      "sha256": "48d80c8aae4a14d87de66b3d74d847acaeef086e76ce8da605181ff7623de1ae",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3c.py",
+      "sha256": "33e1a393b8ad0ec80e772c8476e1405d2e31322c13411e0268bf8c3c614a83c1",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3e.py",
+      "sha256": "072409f1c5c9267e65bac7bbefd3724b646213a2d76c34cf936b67e6274033db",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3f.py",
+      "sha256": "cb31c2a19353dba65a91f5203c94343fa7798627545644c9abd8d32319ebe09a",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3g.py",
+      "sha256": "77638bd072e0021c1661f3021e2d93eec7e463bfe2b68887a162850d0d4dc871",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3h.py",
+      "sha256": "32e622ed65696f514a526b0b99c6e62cba4418bb18bca98190582ba6c993a45d",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_t3i.py",
+      "sha256": "5770346e923429abc856f4bb74396dc8c39da6d3abd63995f9dcfe54d4281ccc",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3j.py",
+      "sha256": "5335985e12169ea6d802077dbd934fa64b922e94a37bb06e291cf7f280a907f1",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3k.py",
+      "sha256": "4318083442659d1cee0dac75457c852a16eaacb79555c2cd880cd95ef95b9f6f",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3l.py",
+      "sha256": "67f1247c6c50ef47794529da3e288835bcdeffa3b935ea47d7ff570f0e0a7efb",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_t3m.py",
+      "sha256": "cc38c0c9c47b3487794517bf0ca3385037843867af6e18686eff7ce474f10776",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_dual_fetch_e2e_local.py",
+      "sha256": "c8181c0d469e224d9f482e6b00a0464e2aa5a0293df6bd9acf5da8b0ffcc361b",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_guards.py",
+      "sha256": "4c0c750037c8d6ceb94956da8d829a57aa8a996d319aad9606e30ecfb5ed3c3d",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_muse_outbox_sync.py",
+      "sha256": "b900c4cc5c4c73e3dca66088bd84f3a40169d16fdd928d7308f4885469f25a05",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_outbox_group_id.py",
+      "sha256": "0fc88dd5a757a1100e5f99923c4d280c14199b2e949e414839630c9a3f9b72dc",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_receiver.py",
+      "sha256": "90c9b6ff9e9ca6f81027a017206b3848caf055b818b6dd9ec126cf9d8c543450",
+      "scope": "pc",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_ui_accounts.py",
+      "sha256": "b50fb4592418b10128e8e9616f7dd3760df2f80e124bac291c68c35154da4ecd",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_app.py",
+      "sha256": "b91fd3333e999b4006a0fe05c596a09bd9f78238eda840dadd76167433b55f32",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_app_v2.py",
+      "sha256": "9aac8942a4fabb36710679e856793ea0ac21a18524315caf9a9ebf2db9b8e798",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_auth.py",
+      "sha256": "d716bdf5b898a47ee86dc9bb6b2f46906f851f01de5f6ddb8e5a6601c0ce477f",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_awaiting_sync.py",
+      "sha256": "9442c0f8053c9297e61d22cdbff423a3db48ea249773a8873c6a0652de1abca0",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_bot_config_api_base.py",
+      "sha256": "3f1ff27857b182cd12d8585354b646d6cccf4773a72dbb8f762e09b345c723d3",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_center_accounts_v024.py",
+      "sha256": "94337f807fa76dea16891b6da275c8511e43860a346b4e1a8c64d1929a6985cf",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_center_t3.py",
+      "sha256": "6e7bb1d2d1059243420917ada91f9443cffb8d5739b3f18eea5a266ca3f872a9",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_client_ip.py",
+      "sha256": "7fd917d0f87cb5566f01824aa36c4b49f484b0bcd2ebb0ca11fc9d5c6425b9b5",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_csrf_patch.py",
+      "sha256": "1e164e027bb69e3cecb215b022a7e40d180e3c6f9817ab79d4e587a17998d7eb",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_dual_fetch.py",
+      "sha256": "fcb8f495358973638aca97f3f2750748cc3e95ec6d79ea5ed4573df894e9a5d1",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_a_csp.py",
+      "sha256": "cfc4fa3f99fcd8453bf3889c8fe0d80657b90ea2138af676b03bd28bd05c442e",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_b3b4_l1l2.py",
+      "sha256": "75a1ca8ed0251599471bf242d4e0c49b24d36a01472426e12bdf67d7425b2f3c",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_b_search.py",
+      "sha256": "f2aed7eb33edaa9af000d57457c408c68264eae99b562d0515145b7879de7bff",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_c_quickwin.py",
+      "sha256": "7d081952eae3a2deb6540ed0033f6ecf269845b3cfcccb9af5a348dac5f34d7b",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_d_chatbox.py",
+      "sha256": "19130958ecc55f36410f221e2524e13b642236f65729b7331e65d2eb27b84c8c",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_e_nhom_b_js.py",
+      "sha256": "feb1f888601de174ba36aaab72ff8085e78f75a23414c637028efdcf77f64610",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_f_nhom_b_labels.py",
+      "sha256": "5eabc813a910581a6b66479111ba2b41eb3d39024047514a19667565bb704d4a",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_g_nhom_b_alerts.py",
+      "sha256": "4c3e13f1098a009594cc666f92df14d929eadc48298fec5b66b9aed129834f58",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_h_dota_10.py",
+      "sha256": "79fcc9dfcf93e7e2dc5a58b5203c791dd4fcb1a6597ad724e445b7cf4879c8f8",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_fix_h_dota_11.py",
+      "sha256": "bb939afb5fbd940831fb81083188827f687b203aff58d4dbb71ed9dfc497a265",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_hades_mau_re.py",
+      "sha256": "2ef9f5addbf527e66cdfdebfc42f229841dd7f5bb17ba4e47dba5217a0df2ca9",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_pages_v2.py",
+      "sha256": "2794c1285e8042e363506c3d73ecff2d6a0c2051ceb84d3d6acace1015c33699",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_store.py",
+      "sha256": "d49c14fb5bae2990fc42e1ae17715004943ad57e5d0a20d227d5489b45b7519a",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_store_v2.py",
+      "sha256": "c502b35f8e47764354ccecc208acde4662f3b5c29a290260286e68e3edfed762",
+      "scope": "pc",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_ui_transfer_wizard.py",
+      "sha256": "ee6b85da8c4ea74f66f801e041e5332ef918266d017f3b806c2c4c7dd4244e08",
+      "scope": "pc",
+      "environment": "ui"
+    }
+  ],
+  "extra_scan": [
+    "pc/**/*.py"
+  ]
+}
