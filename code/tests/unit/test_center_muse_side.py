@@ -340,6 +340,14 @@ class TestCenterDispatcherOwnTasks(CenterMuseFixture):
         # Giả lập 2 việc đang chạy (cap 2/tài khoản): dispatcher
         # không đánh thức thêm.
         now = center_dispatcher.now_epoch()
+        # (Sua 28/11) Viec 1 da ack (running) + viec 2 co claim ->
+        # cap 2 day, khong danh thuc them (reserved chua ack thi
+        # re-wake cung luot thay vi tinh cap ket).
+        _i1 = center_claims.holder_of(
+            self.muse_root, "muse-phu", "t-abcdef000001")
+        center_claims.ack_start(self.muse_root, "muse-phu",
+                                "t-abcdef000001",
+                                wake_id=_i1.get("wake_id"), now=now)
         self.assertTrue(center_claims.claim(
             self.muse_root, "muse-phu", "t-abcdef000002", "test", now=now))
         summary2 = center_dispatcher.run_cycle_for_account(
@@ -432,11 +440,12 @@ class TestCenterOutbox(CenterMuseFixture):
         center_outbox.enqueue_status(
             self.muse_root, "muse-phu", task_id, "da-nhan",
             client_key="ck-status-1")
+        # (Sua 28/11) Chong trung tai nguon: gui lai cung khoa tra
+        # dong cu, khong append dong moi nen flush khong gui gi.
         result = center_outbox.flush(
             self.muse_root, "muse-phu",
             log_fn=self.logs.append, alert_fn=self._alert)
-        self.assertEqual(result["sent"], 1)
-        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["sent"], 0)
         _s, task_body = self.gw_get(
             "/v1/center/muse-phu/tasks/%s" % task_id)
         self.assertEqual(len(task_body["task"]["history"]), history_len)
