@@ -47,8 +47,11 @@ class TestClaimTwoPhase(unittest.TestCase):
         # Trong han cho ack: chua het han, van dem cap.
         self.assertFalse(center_claims.is_expired(
             self.root, ACC, "t-000000000001", now=T0 + 100))
+        # (Sua 28/11) Reserved qua 90s khong tinh cap (ack toi 300s).
         self.assertEqual(center_claims.count_running(
-            self.root, ACC, now=T0 + 100), 1)
+            self.root, ACC, now=T0 + 100), 0)
+        self.assertEqual(center_claims.count_running(
+            self.root, ACC, now=T0 + 50), 1)
         # Qua han cho ack (300s) nhung chua du lease 900s: het han.
         later = T0 + center_claims.ACK_WAIT_SECONDS + 1
         self.assertTrue(center_claims.is_reserved_expired(
@@ -131,52 +134,61 @@ class TestDispatcherSweep(unittest.TestCase):
             encoding="utf-8")
 
     def _cycle(self, now, woken):
+        # (Sua 28/11) Mo phong hook: wake duoc phat that thi ghi
+        # wake_emitted_at (chi wake da phat moi tinh wake_no_ack).
+        def _worker(a, t, c):
+            woken.append(t["task_id"])
+            _info = center_claims.holder_of(self.root, ACC, t["task_id"])
+            center_claims.mark_wake_emitted(
+                self.root, ACC, t["task_id"],
+                wake_id=_info.get("wake_id"), now=now)
         return center_dispatcher.run_cycle_for_account(
             self.root, ACC,
-            deps={"worker_fn": lambda a, t, c: woken.append(
-                t["task_id"]),
+            deps={"worker_fn": _worker,
                   "log_fn": self.logs.append,
                   "alert_fn": lambda *a: None},
             now=now)
 
     def test_reserved_no_ack_frees_cap_for_third_task(self):
-        # Tai lap su co 28/11: 2 viec duoc giu cho nhung worker
-        # khong ack; sau han cho ack, viec thu 3 phai duoc danh
-        # thuc thay vi ket cap 15 phut.
+        # (Sua 28/11) 1 viec giu cho khong ack: re-wake cung wake_id
+        # moi chu ky; sau 3 wake da phat trong 900s thi sweep giai
+        # phong (viec chu nhan mien tam lui) va viec sau duoc wake.
         for index, task_id in enumerate(
                 ("t-000000000001", "t-000000000002", "t-000000000003")):
             self._write_task(task_id, T0 + index)
         woken = []
-        self._cycle(T0 + 10, woken)   # giu cho viec 1
-        self._cycle(T0 + 20, woken)   # giu cho viec 2 -> cap day
-        summary = self._cycle(T0 + 30, woken)
-        self.assertTrue(summary["cap_blocked"])
-        self.assertEqual(woken, ["t-000000000001", "t-000000000002"])
-        # Qua han cho ack: sweep giai phong ca 2; cac chu ky sau
-        # danh thuc lai theo thu tu cu nhat va viec 3 duoc wake
-        # trong cung cua so han cho ack, khong ket 15 phut.
+        self._cycle(T0 + 10, woken)   # giu cho viec 1 + phat wake 1
+        self._cycle(T0 + 20, woken)   # re-wake viec 1 (wake 2)
+        self._cycle(T0 + 30, woken)   # re-wake viec 1 (wake 3)
+        self.assertEqual(woken, ["t-000000000001"] * 3)
         later = T0 + center_claims.ACK_WAIT_SECONDS + 30
         summary = self._cycle(later, woken)
-        self.assertEqual(summary["reserved_swept"], 2)
+        self.assertEqual(summary["reserved_swept"], 1)
         self.assertFalse(summary["cap_blocked"])
-        self._cycle(later + 10, woken)
-        self._cycle(later + 20, woken)
+        for _step in range(8):
+            self._cycle(later + 10 + _step * 100, woken)
         self.assertIn("t-000000000003", woken)
 
     def test_three_no_ack_defers_task(self):
+        # Viec khong phai chu nhan: du 3 wake da phat khong ack thi
+        # tam lui 900s, viec khac di tiep.
         self._write_task("t-000000000001", T0)
         self._write_task("t-000000000002", T0 + 1)
+        for task_id in ("t-000000000001", "t-000000000002"):
+            path = self.root / "center_tasks" / ("%s.json" % task_id)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["record"]["assigned_from"] = "muse-1996"
+            path.write_text(json.dumps(data), encoding="utf-8")
         woken = []
         now = T0 + 10
-        # Lap cac luot giu cho khong ack toi khi viec 1 du 3 lan
-        # that bai -> tam lui, viec 2 di tiep.
         summary = {}
-        for _round in range(8):
+        for _round in range(10):
             summary = self._cycle(now, woken)
             if "t-000000000001" in summary.get("deferred_tasks", []):
                 break
-            now += center_claims.ACK_WAIT_SECONDS + 10
+            now += 70
         self.assertIn("t-000000000001", summary["deferred_tasks"])
+        self._cycle(now + 70, woken)
         self.assertIn("t-000000000002", woken)
 
 

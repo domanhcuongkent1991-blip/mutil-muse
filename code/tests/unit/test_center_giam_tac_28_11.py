@@ -81,7 +81,9 @@ class TestBriefSlim(unittest.TestCase):
             out = proc.stdout
             self.assertIn(SHA, out)
             self.assertIn("f-1425540c0129", out)
-            self.assertIn("ack-start", out)
+            # (Sua 28/11) Brief an toan khong in lenh; chi du lieu luot.
+            self.assertIn("dedupe_key bao xong:", out)
+            self.assertNotIn("ack-start", out)
             self.assertNotIn("TAILMARKER", out)
             self.assertNotIn("MSG0", out)
             # Phan co dinh (lenh mau + gui file) ~2.500 ky tu; tong
@@ -104,8 +106,10 @@ class TestWakePriority(unittest.TestCase):
         ]
         ordered = center_dispatcher.sort_wake_candidates(
             candidates, {"t-failed": 2}, ACCOUNT)
+        # (Sua 28/11) Lan chu nhan/truong nhom xep truoc moi viec
+        # khac; trong lan thi it that bai truoc.
         self.assertEqual([c["task_id"] for c in ordered],
-                         ["t-leader", "t-noise", "t-failed"])
+                         ["t-leader", "t-failed", "t-noise"])
 
 
 class TestOutboxBackoff(unittest.TestCase):
