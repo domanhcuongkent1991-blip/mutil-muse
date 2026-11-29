@@ -211,7 +211,9 @@ class TestGatewayCenter(CenterHttpFixture):
         self.assertTrue(body["stale_center_cursor"])
 
     def test_health_counts(self):
-        self.create_task(client_key="ck-h1")
+        from datetime import datetime, timedelta, timezone
+        future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+        self.create_task(client_key="ck-h1", due_at=future)
         self.create_task(client_key="ck-h2", due_at="2026-11-01T10:00:00+07:00")
         status, body, _ = self.gw_get("/v1/center/muse-phu/health",
                                       secret=FETCH_PHU)
