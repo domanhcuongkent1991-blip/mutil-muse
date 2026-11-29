@@ -540,6 +540,45 @@ def replied_up_to_seq(state, room):
     return 0
 
 
+def handled_seqs(state, room):
+    """Seq da xu ly xong bang duong khac (viec/bao cao) ma moc
+    replied_up_to_seq khong dong duoc. Cau hinh rieng tung tai
+    khoan ghi danh sach nay trong rooms.<room>.handled_seqs."""
+    rooms = state.get("rooms") or {}
+    entry = rooms.get(room)
+    if not isinstance(entry, dict):
+        return set()
+    values = entry.get("handled_seqs")
+    if not isinstance(values, list):
+        return set()
+    return {
+        value for value in values
+        if isinstance(value, int) and not isinstance(value, bool)
+    }
+
+
+def _is_loop_rereply(record):
+    """Tin bao lai cua vong danh thuc cu: khong danh thuc lai."""
+    body = record.get("body")
+    if not isinstance(body, str):
+        return False
+    text = body.lower()
+    markers = (
+        "trả lời lại seq", "tra loi lai seq",
+        "báo lại ở seq", "bao lai o seq",
+        "đã nhận báo lại", "da nhan bao lai",
+        "đã ghi nhận báo lại", "da ghi nhan bao lai",
+        "đã ghi nhận seq", "da ghi nhan seq",
+    )
+    if any(marker in text for marker in markers):
+        return True
+    return (
+        ("không có bằng chứng mới" in text
+         or "khong co bang chung moi" in text)
+        and ("báo lại" in text or "bao lai" in text)
+    )
+
+
 def read_local_messages(root):
     """Moi tin local trong center_messages.jsonl, theo seq tang dan.
     Tra ve list {"seq", "at", "msg_id", "record"} (chi entry hop le)."""
@@ -654,6 +693,9 @@ def check_chat_wake(record, seq, account_id, ctx):
         failed.append("W2")
     if record.get("from_account") == account_id:
         failed.append("W3")
+    if seq in (ctx.get("handled_seqs") or set()) \
+            or _is_loop_rereply(record):
+        failed.append("W11")
     room = record.get("room")
     if room == "dm:%s" % account_id:
         pass
@@ -727,6 +769,7 @@ def _wake_eligible_by_room(root, account_id, deps, now):
             continue
         ctx = {
             "replied_up_to_seq": replied_up_to_seq(state, room),
+            "handled_seqs": handled_seqs(state, room),
             "source_msg_ids": source_ids,
             "discussion_rounds": state.get("discussion_rounds") or {},
             "participating": participating,
