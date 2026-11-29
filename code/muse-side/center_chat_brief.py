@@ -346,12 +346,12 @@ def build_brief(root, account_id, room, seqs, now=None,
         lines.append("- dedupe_key phần 1: %s"
                      % chat_dedupe_key(account_id, room, seqs, part=1))
         brief_text = "\n".join(lines)
-    try:
-        import center_brief_measure as _measure
-        _measure.record(root, "chat", brief_text)
-    except Exception:
-        pass
-    return brief_text + "\n"
+        try:
+            import center_brief_measure as _measure
+            _measure.record(root, "chat", brief_text)
+        except Exception:
+            pass
+        return brief_text + "\n"
 
     lines = []
     lines.append("=== BAN TOM TAT CHAT TRUNG TAM (T3h) ===")
@@ -442,9 +442,13 @@ def build_brief(root, account_id, room, seqs, now=None,
                  % chat_dedupe_key(account_id, room, seqs, part=1))
     lines.append("- dedupe_key phần n: tăng số cuối theo thứ tự phần")
     lines.append("- snapshot_hash: %s" % chat_snapshot_hash(seqs))
-    if metadata_only:
-        lines.append("- chế độ: siêu dữ liệu (không body)")
-    return "\n".join(lines) + "\n"
+    brief_text = "\n".join(lines)
+    try:
+        import center_brief_measure as _measure
+        _measure.record(root, "chat", brief_text)
+    except Exception:
+        pass
+    return brief_text + "\n"
 
 
 def mark_chat_replied(root, account_id, room, seqs, now=None,
