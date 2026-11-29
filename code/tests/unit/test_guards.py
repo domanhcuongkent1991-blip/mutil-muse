@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PC_DIR = ROOT / "pc"
 SHARED_DIR = ROOT / "shared"
+UI_PRESENT = (PC_DIR / "ui").is_dir()
+UI_SKIP_REASON = "pc/ui khong co trong goi ban giao — UI nam trong goi PC day du"
 
 SEND_STRINGS = ("sendMessage", "sendPhoto", "sendChatAction", "sendDocument",
                 "sendVideo")
@@ -90,6 +92,7 @@ class TestGuards(unittest.TestCase):
                        "capability.json", "getMe", "getUpdates"):
             self.assertNotIn(banned, text, banned)
 
+    @unittest.skipUnless(UI_PRESENT, UI_SKIP_REASON)
     def test_ui_never_reads_secret_files(self):
         # UI chỉ GHI secret (thêm/thay token) và XÓA secret (xóa bot);
         # không dòng nào đọc nội dung file trong thư mục secrets/.
@@ -116,6 +119,7 @@ class TestGuards(unittest.TestCase):
                     _re.search(banned, text),
                     "%s chứa tên file secret %s" % (path.name, banned))
 
+    @unittest.skipUnless(UI_PRESENT, UI_SKIP_REASON)
     def test_verify_token_only_calls_get_me(self):
         text = (PC_DIR / "ui" / "verify_token.py").read_text(
             encoding="utf-8")
@@ -124,6 +128,7 @@ class TestGuards(unittest.TestCase):
                        "getWebhookInfo"):
             self.assertNotIn(banned, text, banned)
 
+    @unittest.skipUnless(UI_PRESENT, UI_SKIP_REASON)
     def test_ui_main_binds_loopback_only(self):
         text = (PC_DIR / "ui" / "ui_main.py").read_text(encoding="utf-8")
         self.assertIn("127.0.0.1", text)
