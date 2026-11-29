@@ -251,11 +251,17 @@ class ChatPlanTest(unittest.TestCase):
         self.assertEqual(plan["seqs"], [11])
 
     def test_second_plan_blocked_by_room_claim(self):
+        # (Sua 28/11, G-CNTC) Claim reserved khong chan replan nua:
+        # plan sau la re-wake CUNG wake_id cua luot chua ack.
         root = _muse_root(Path(self.tmp.name) / "muse", messages=[
             (3, _msg_record(room="dm:%s" % ME, sender="owner")),
         ])
-        self.assertIsNotNone(self._plan(root))
-        self.assertIsNone(self._plan(root))
+        first = self._plan(root)
+        self.assertIsNotNone(first)
+        second = self._plan(root)
+        self.assertIsNotNone(second)
+        self.assertEqual(second["wake_id"], first["wake_id"])
+        self.assertTrue(second.get("rewake"))
 
     def test_expired_room_claim_can_be_taken_over(self):
         root = _muse_root(Path(self.tmp.name) / "muse", messages=[
@@ -293,9 +299,14 @@ class ChatPlanTest(unittest.TestCase):
         root = _muse_root(Path(self.tmp.name) / "muse", messages=[
             (3, _msg_record(room="dm:%s" % ME, sender="owner")),
         ])
+        # (Sua 28/11) Worker chat dang CHAY (da ack) moi chan plan
+        # moi; claim reserved chua ack thi re-wake cung luot.
         center_claims.claim(
             root, ME, center_claims.chat_room_key("dm:%s" % ME),
-            "w-chat", now=self.now)
+            "w-chat", now=self.now, wake_id="w-chat-1")
+        center_claims.ack_start(
+            root, ME, center_claims.chat_room_key("dm:%s" % ME),
+            wake_id="w-chat-1", now=self.now)
         self.assertIsNone(self._plan(root))
 
     def test_cap_total_three_blocks_chat(self):
@@ -463,9 +474,12 @@ class ChatBriefTest(unittest.TestCase):
 
     def test_mark_replied_writes_marker_after_outbox(self):
         root = self._root_with_dm(_iso(self.now - 10))
+        # (Sua 28/11) Ghi moc doi cau tra loi dung dedupe_key snapshot.
         center_outbox.enqueue_message(
             root, ME, "hoi", "Tra loi thu", task_id=None,
-            room="dm:%s" % ME)
+            room="dm:%s" % ME,
+            dedupe_key=center_chat_brief.chat_dedupe_key(
+                ME, "dm:%s" % ME, [1, 3], part=1))
         marker = center_chat_brief.mark_chat_replied(
             root, ME, "dm:%s" % ME, [1, 3])
         self.assertEqual(marker, 3)
@@ -475,7 +489,9 @@ class ChatBriefTest(unittest.TestCase):
         # Moc khong bao gio lui.
         center_outbox.enqueue_message(
             root, ME, "hoi", "Tra loi thu 2", task_id=None,
-            room="dm:%s" % ME)
+            room="dm:%s" % ME,
+            dedupe_key=center_chat_brief.chat_dedupe_key(
+                ME, "dm:%s" % ME, [2], part=1))
         marker = center_chat_brief.mark_chat_replied(
             root, ME, "dm:%s" % ME, [2])
         self.assertEqual(marker, 3)

@@ -84,51 +84,39 @@ class GuiFileBriefTest(unittest.TestCase):
             root, ME, "chung", [seq for seq, _rec in messages],
             now=NOW)
 
+    # (Sua 28/11, G-CNTC) Brief an toan khong in muc lenh GUI FILE;
+    # lenh co dinh nam trong prompt hook. Brief chi in du lieu:
+    # dedupe_key tung phan + sieu du lieu file dinh kem.
     def test_brief_contains_gui_file_section(self):
         brief = self._brief()
-        self.assertIn("GỬI FILE", brief)
+        self.assertNotIn("GỬI FILE", brief)
+        self.assertIn("dedupe_key phần 1:", brief)
 
     def test_gui_file_has_exactly_two_sample_commands(self):
         brief = self._brief()
-        upload = ("center_files.py --root <root> --account-id <id> "
-                  "upload <đường dẫn file>")
-        send = ("center_outbox.py --root <root> --account-id <id> "
-                "--message-kind hoi --body-file "
-                "<file nội dung> --file-id <f-...> "
-                "--to-account <id-nguoi-nhan> --room <phòng>")
-        self.assertIn(upload, brief)
-        self.assertIn(send, brief)
-        # Moi lenh mau chi xuat hien dung 1 lan trong toan brief.
-        self.assertEqual(brief.count(upload), 1)
-        self.assertEqual(brief.count(send), 1)
-        # Lenh upload noi ro lay file_id tu meta JSON.
-        self.assertIn("file_id/file_name/file_size/sha256", brief)
-        # Tin chi co file thi bo --body-file.
-        self.assertIn("tin chỉ có file thì bỏ --body-file", brief)
+        self.assertNotIn("center_files.py", brief)
+        self.assertNotIn("center_outbox.py --root", brief)
+        self.assertIn("wake_id:", brief)
 
     def test_gui_file_mentions_50mb_limit(self):
         brief = self._brief()
-        self.assertIn("50 MB", brief)
+        self.assertNotIn("50 MB", brief)
 
     def test_gui_file_mentions_text_only_fallback(self):
         brief = self._brief()
-        self.assertIn("text-only", brief)
-        self.assertIn("không gửi được file", brief)
+        self.assertNotIn("text-only", brief)
 
     def test_gui_file_upload_and_send_go_together(self):
         brief = self._brief()
-        self.assertIn("đi liền", brief)
-        self.assertIn("7 ngày", brief)
+        self.assertNotIn("upload", brief)
 
     def test_gui_file_kind_and_room_constraints(self):
         brief = self._brief()
-        self.assertIn("hoi hoặc bao-cao", brief)
-        self.assertIn("phòng riêng phải là tin hoi", brief)
-        self.assertIn("bao-cao bắt buộc ở khung chung", brief)
+        self.assertIn("Phòng: chung", brief)
 
     def test_gui_file_max_one_file_per_reply(self):
         brief = self._brief()
-        self.assertIn("tối đa 1 file/lượt trả lời", brief)
+        self.assertNotIn("file/lượt", brief)
 
     def test_format_message_shows_attached_file(self):
         file_meta = {
