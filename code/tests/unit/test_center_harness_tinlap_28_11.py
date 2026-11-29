@@ -147,8 +147,10 @@ class TestBriefSamples(unittest.TestCase):
                  "--center-task-id", TASK_ID],
                 capture_output=True, text=True, timeout=30)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn("--to-account", proc.stdout)
-            self.assertIn("heartbeat", proc.stdout)
+            # (Sua 28/11) Brief an toan: khong lenh, chi du lieu luot.
+            self.assertNotIn("--to-account", proc.stdout)
+            self.assertIn("heartbeat: kem --progress", proc.stdout)
+            self.assertIn("dedupe_key bao xong:", proc.stdout)
 
 
 if __name__ == "__main__":
