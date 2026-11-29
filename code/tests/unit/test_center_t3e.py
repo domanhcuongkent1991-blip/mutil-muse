@@ -996,15 +996,17 @@ class TestStoreJointLifecycle(T3eStoreFixture):
         task = self.store.get_task_by_source("m-00000000001b")
         task_id = task["task_id"]
         self.assertIsNone(task["due_at"])
-        due = "2026-11-27T10:00:00+07:00"
+        from datetime import datetime, timedelta, timezone
+        due = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
         record = self.store.set_task_due(task_id, due, by="owner")
         self.assertEqual(record["due_at"], due)
         self.assertTrue(any("Đặt hạn" in (entry.get("note") or "")
                             for entry in record["history"]))
         with self.assertRaises(store_module.CenterError) as ctx:
-            self.store.set_task_due(task_id,
-                                    "2026-11-28T10:00:00+07:00",
-                                    by="owner")
+            self.store.set_task_due(
+                task_id,
+                (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
+                by="owner")
         self.assertEqual(ctx.exception.error, "due_already_set")
         # Dinh dang han sai -> bad_due_at (kiem tra dinh dang
         # truoc khi kiem tra da co han).
@@ -1413,12 +1415,14 @@ class TestUiJoint(T3eUiFixture):
         self.assertIn('name="assigned_to"', text)
         self.assertNotIn("multiple", text)
         # Dat han qua POST.
+        from datetime import datetime, timedelta
+        _due = datetime.now() + timedelta(days=2)
         resp = self.post("/center/tasks/%s/due" % task_id,
-                         {"due_at": "2026-11-25T10:00"})
+                         {"due_at": _due.strftime("%Y-%m-%dT%H:%M")})
         self.assertEqual(resp.status, 302, resp.body[:300])
         self.assertEqual(
             self.center.get_task(task_id)["due_at"],
-            "2026-11-25T10:00:00+07:00")
+            _due.strftime("%Y-%m-%dT%H:%M:00+07:00"))
 
     def test_pause_removes_assignee(self):
         task = self._make_tag_task()
