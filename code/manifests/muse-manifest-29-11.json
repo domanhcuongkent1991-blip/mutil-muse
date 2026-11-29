@@ -110,6 +110,12 @@
       "environment": "muse"
     },
     {
+      "path": "muse-side/center_test_env.py",
+      "sha256": "f6b52f6f7cf0a1e8f4bfaaacffcbe7fad88c1c11b927976a8808ed7786401afc",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
       "path": "muse-side/center_wake_log.py",
       "sha256": "4913f738fb5567480a2adbeebed2f71c639bc27e539d7c66b4d584b5094b69e3",
       "scope": "muse",
@@ -251,13 +257,13 @@
       "path": "tests/unit/test_center_file_b3.py",
       "sha256": "9a3b7a09f8600ea984eacaf5eaa2545f77fe5866cc9dc0d1aa0cd28960688e42",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_file_preview_a.py",
       "sha256": "0b31d96aaf654462d002fb2ae10e70adde601b2f01cf1c3665fc80fc46222009",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_fix_21_11.py",
@@ -269,7 +275,7 @@
       "path": "tests/unit/test_center_fix_21_11_pc.py",
       "sha256": "0324648359a4be4288cdbee761d3ca1c2edc9c36253979d640c00f9804b3ea2d",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_giam_tac_28_11.py",
@@ -287,13 +293,13 @@
       "path": "tests/unit/test_center_http.py",
       "sha256": "0afb0fbf9576213681ec068b28afe0aaaf73e15111bf46b850c59212851872e5",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "pc"
     },
     {
       "path": "tests/unit/test_center_khung_chat_b2.py",
       "sha256": "99d1fac2ea96a575dc5b9c7ea5dd5e744db96f16a5bf2b9be731ea1f54695e31",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_manifest_29_11.py",
@@ -305,13 +311,13 @@
       "path": "tests/unit/test_center_muse_side.py",
       "sha256": "07b7bd3dd734bd492145f9fb76f8a90657bed900257507f408ec5b66e52d96c7",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "pc"
     },
     {
       "path": "tests/unit/test_center_shared_links.py",
       "sha256": "c150235d393b6f2e674856accdd682d649c7e8eaddd98b74d7d6d65259cdd902",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_store.py",
@@ -329,13 +335,13 @@
       "path": "tests/unit/test_center_sua_chan_b.py",
       "sha256": "c027f403942c73f42663176318f249f6702c5ceb48316728874d0ba7c5afeff0",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_sua_chan_c.py",
       "sha256": "6af053c92120407ba0b07375df963bf55b8f0cc307c5cbf621a8dc38a1591e37",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "pc"
     },
     {
       "path": "tests/unit/test_center_sua_chan_d.py",
@@ -347,71 +353,77 @@
       "path": "tests/unit/test_center_sua_chan_e.py",
       "sha256": "de16dd9887afca2d4904fccaaa1f0745ebeb0ca301c77950a9a59db47cfd6395",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3b.py",
       "sha256": "48d80c8aae4a14d87de66b3d74d847acaeef086e76ce8da605181ff7623de1ae",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3c.py",
       "sha256": "33e1a393b8ad0ec80e772c8476e1405d2e31322c13411e0268bf8c3c614a83c1",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3e.py",
       "sha256": "072409f1c5c9267e65bac7bbefd3724b646213a2d76c34cf936b67e6274033db",
       "scope": "muse",
-      "environment": "pc"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3f.py",
       "sha256": "cb31c2a19353dba65a91f5203c94343fa7798627545644c9abd8d32319ebe09a",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3g.py",
       "sha256": "77638bd072e0021c1661f3021e2d93eec7e463bfe2b68887a162850d0d4dc871",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3h.py",
       "sha256": "32e622ed65696f514a526b0b99c6e62cba4418bb18bca98190582ba6c993a45d",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "pc"
     },
     {
       "path": "tests/unit/test_center_t3i.py",
       "sha256": "5770346e923429abc856f4bb74396dc8c39da6d3abd63995f9dcfe54d4281ccc",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3j.py",
       "sha256": "5335985e12169ea6d802077dbd934fa64b922e94a37bb06e291cf7f280a907f1",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3k.py",
       "sha256": "4318083442659d1cee0dac75457c852a16eaacb79555c2cd880cd95ef95b9f6f",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3l.py",
       "sha256": "67f1247c6c50ef47794529da3e288835bcdeffa3b935ea47d7ff570f0e0a7efb",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     },
     {
       "path": "tests/unit/test_center_t3m.py",
       "sha256": "cc38c0c9c47b3487794517bf0ca3385037843867af6e18686eff7ce474f10776",
+      "scope": "muse",
+      "environment": "ui"
+    },
+    {
+      "path": "tests/unit/test_center_test_env_29_11.py",
+      "sha256": "bd6266805bd44bcaad67962703687190e9a3547823541faa7061fc86adc21a35",
       "scope": "muse",
       "environment": "muse"
     },
@@ -431,7 +443,7 @@
       "path": "tests/unit/test_guards.py",
       "sha256": "4c0c750037c8d6ceb94956da8d829a57aa8a996d319aad9606e30ecfb5ed3c3d",
       "scope": "muse",
-      "environment": "muse"
+      "environment": "ui"
     }
   ],
   "extra_scan": [
