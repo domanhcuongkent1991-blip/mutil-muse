@@ -34,6 +34,12 @@ class TestDot47(unittest.TestCase):
             self.assertEqual(result["dead_letter_count"], 1)
             self.assertEqual(result["alerts"][0]["pending"], 5)
             self.assertEqual(result["alerts"][1]["count"], 1)
+            self.assertEqual(result["dead_letter_new"], 1)
+            center_stuck_check.write_alerts(root, "a")
+            again = center_stuck_check.check(root, "a")
+            self.assertEqual(again["dead_letter_new"], 0)
+            self.assertEqual([a["kind"] for a in again["alerts"]],
+                             ["outbox_pending"])
 
     def test_dispatcher_khong_nuot_loi_stuck_check(self):
         import types
