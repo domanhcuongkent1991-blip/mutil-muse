@@ -1,0 +1,441 @@
+{
+  "name": "muse-manifest-29-11",
+  "entries": [
+    {
+      "path": "muse-side/accounting.py",
+      "sha256": "f6dbf0e8b231a156ee8a3e083bf92ef2a4d0dcbd1725442a257d50c791997404",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/allowlist.py",
+      "sha256": "ffa3861a2beef5df94d7c629d45ce4cbdaeafedfdbbef4c949cb110c4ffe39f7",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/apply_update.py",
+      "sha256": "8dca90fca13a1eafc1beb8390dfe11d264c99a4ab791a19aeda8c94520ccd52e",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_brief_measure.py",
+      "sha256": "7395e421e0b933bd7bdaf0f8826d787bd5cbed1fda769fe6286e247554616725",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_chat_brief.py",
+      "sha256": "3537661604802fb0513f8ddbfada5717da73e502f4aa5a2b03e572e8c6847d49",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_claims.py",
+      "sha256": "7665bac4aa3e5ce8d2808171c46039fd0b78bcb27258c930412fc66cf8b94f5a",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_discussion.py",
+      "sha256": "35b919368e50b8a5690df2d018f9e36d76657324844bb14ebdd2a2e93a1239e4",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_dispatcher.py",
+      "sha256": "1b801d6be006ef7291cd00e029b6e556ce6e8357afdca41cf5f3c7a4d7856461",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_fetcher.py",
+      "sha256": "f3db463b0dc995f0538403db19a440112220f3fbd738638077b67e6c1f536854",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_files.py",
+      "sha256": "b7dbf65aeb69c920b789215c6e24db3073aca4d8bf857f8bad1068d3a68b3424",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_leader.py",
+      "sha256": "d134c7d85189c120b61e086bafcd7e6f267344551bb9b1385669ccbdc8661182",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_ledger.py",
+      "sha256": "bfd3ced53089bbeadca3f73a4fc6dda334dc4b31a719f52803bc7dec6eebba36",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_manifest.py",
+      "sha256": "6b18aa74048282589095afe561654da301a5b763768ad7aa421e69ad35aaa8ee",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_outbox.py",
+      "sha256": "5319c3b7e2937ad87f7c446f913210a2c4d107d0ff313e7500bb373655dcf5ef",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_overdue.py",
+      "sha256": "e19d0f1c5c9c6b1a88d6985a17ea91644618811153cfeec972ff874c6e7b15b4",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_plan.py",
+      "sha256": "c04333a764e0d977438b13a5528a923f536b9f54aedc559406c7e04a3194d35d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_state_lock.py",
+      "sha256": "3433a49eb4cb310deedc25fcd72c024c746d8eb5a29aff71975bd294bfaf70e7",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_stuck_check.py",
+      "sha256": "adc35d1e4766236d61605650c1c0d7ecf1d21225f8b8bf1f8e8a84f28fec2c05",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/center_wake_log.py",
+      "sha256": "4913f738fb5567480a2adbeebed2f71c639bc27e539d7c66b4d584b5094b69e3",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/claims.py",
+      "sha256": "e19bc144ed0cc8aab7732f56d14c8913e01dbadcbc57374e04d753c86b01cbe3",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/delivery.py",
+      "sha256": "9b3e8a06f6cfab6314595f714828cd8e4cea096a1370ef26fedf7e211742d296",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/dispatcher.py",
+      "sha256": "43018453567cdf4820835152a4f2cc04e01b4b70755b3e5d1585ac87abc5782c",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/fetcher.py",
+      "sha256": "13dd1a81dcdd40472641cd09a812fe3e7a78f8efdfd1315e8e5e21811223dc73",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/journal.py",
+      "sha256": "64aa032da3ae43c2bf42fffe4297fce1c7ad6f661149da36c837f94832b77ffc",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/ledger.py",
+      "sha256": "db5a756d8e45132022c4c59916771654999ffe2891ddfcf71ea35485ca018102",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/memory_store.py",
+      "sha256": "25d036f65612d629cb303e2286dffa0efd070e955f8ee577d2ffb285b38e1c35",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/muse_common.py",
+      "sha256": "419d65704e783e2d01e11443a06e5e6ea017efa269414e0f911670f629bcf2e0",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/reply_outbox.py",
+      "sha256": "216d2858b2e5c25d560c87cdae82fc3f2bbe0760ab7119dab557e20ee414320d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/retry_dead.py",
+      "sha256": "3fc522ba74b60284f4b2d9f540f3d858d305e119ad014e00494e729674303b6b",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/sender.py",
+      "sha256": "c4cf8d20bc8acfa2f7efcbcc9bcbdf95b723426e00b6805973f402a82782c930",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/sync_replies.py",
+      "sha256": "7c28866660d65dea03e0702324a5f588a3f3baef1f4d8bb3eba89e43ef78e009",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/telegram_send.py",
+      "sha256": "04b5ed5553ab910e9697805cda8a422832e6a1b71ebee39b89f75b60ead08801",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/worker.py",
+      "sha256": "cb21bbda01e7b5db3c9368c4931e9952179614d1f850b418bc2ffb338cb00ced",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "muse-side/zalo_send.py",
+      "sha256": "b013c293c29daf78cd3f9aa59cf54dd527f19c69d4e04e5f03eee7ee3bef44fc",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_ack_wake_28_11.py",
+      "sha256": "5aae754345e459a01b01f805438af362fdfa44f7d195d12ede18ff4c8aaf2277",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_cai_tien_28_11.py",
+      "sha256": "4d615cf32002f451d1e6f834a17166e3df3cfbae180350d1386847e3a11ebfcf",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_chat_brief.py",
+      "sha256": "9caa23afa215605fbe0884801d7cc536a544df17b0c459bdd0d19a7c3868fef5",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_dot1_28_11.py",
+      "sha256": "0f797bbad3456890085322f1fb59e05a3fc9a936a2aa11e1a9f41f85a3d2378d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_dot2_28_11.py",
+      "sha256": "44bf6cadc96f02184934f439d5b79e8064d43217805e7342bf57e89a96d6853f",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_dot3_28_11.py",
+      "sha256": "e3e0c655777c316fb8cf4cc7033b9233850cff77f1c32b323fc69d51996933bd",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_dot4_7_28_11.py",
+      "sha256": "6d7bf8b0674cd1e6a94abc97528f07cced672d1fd5b9234e43074a87e7e95f85",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_file_b3.py",
+      "sha256": "9a3b7a09f8600ea984eacaf5eaa2545f77fe5866cc9dc0d1aa0cd28960688e42",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_file_preview_a.py",
+      "sha256": "0b31d96aaf654462d002fb2ae10e70adde601b2f01cf1c3665fc80fc46222009",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_fix_21_11.py",
+      "sha256": "75673d6f8f831afd842b89496fc4bee0dc675c45694dc3fbdaf6b1cbbea214d8",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_fix_21_11_pc.py",
+      "sha256": "0324648359a4be4288cdbee761d3ca1c2edc9c36253979d640c00f9804b3ea2d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_giam_tac_28_11.py",
+      "sha256": "7ab0aa5f3fba071ebbea5561a7a85d607bafc6fb54a0a218ec0580a9dbde2ba0",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_harness_tinlap_28_11.py",
+      "sha256": "17216cce2a5fef40591f22dafd53995bdb127ee012e020fde530de9052305d5e",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_http.py",
+      "sha256": "0afb0fbf9576213681ec068b28afe0aaaf73e15111bf46b850c59212851872e5",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_khung_chat_b2.py",
+      "sha256": "99d1fac2ea96a575dc5b9c7ea5dd5e744db96f16a5bf2b9be731ea1f54695e31",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_manifest_29_11.py",
+      "sha256": "a609682ad953bae59e11121dc1a66ccbc9054401fb9603423de798a2316f6a3a",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_muse_side.py",
+      "sha256": "07b7bd3dd734bd492145f9fb76f8a90657bed900257507f408ec5b66e52d96c7",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_shared_links.py",
+      "sha256": "c150235d393b6f2e674856accdd682d649c7e8eaddd98b74d7d6d65259cdd902",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_store.py",
+      "sha256": "7442abe9bf84740a36e4d4691c1f7e9cd59f0d3099d10e6081d23536931bc734",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_a.py",
+      "sha256": "eee535aa940794dd63aa20949a099f256cd2daa3c9d242f90679e02aeaa61e3a",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_b.py",
+      "sha256": "c027f403942c73f42663176318f249f6702c5ceb48316728874d0ba7c5afeff0",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_c.py",
+      "sha256": "6af053c92120407ba0b07375df963bf55b8f0cc307c5cbf621a8dc38a1591e37",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_d.py",
+      "sha256": "451c2bd501178cba98c3f8d0256eefe21e812d53013616d9d51fe48e4b06fbd3",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_sua_chan_e.py",
+      "sha256": "de16dd9887afca2d4904fccaaa1f0745ebeb0ca301c77950a9a59db47cfd6395",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3b.py",
+      "sha256": "48d80c8aae4a14d87de66b3d74d847acaeef086e76ce8da605181ff7623de1ae",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3c.py",
+      "sha256": "33e1a393b8ad0ec80e772c8476e1405d2e31322c13411e0268bf8c3c614a83c1",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3e.py",
+      "sha256": "072409f1c5c9267e65bac7bbefd3724b646213a2d76c34cf936b67e6274033db",
+      "scope": "muse",
+      "environment": "pc"
+    },
+    {
+      "path": "tests/unit/test_center_t3f.py",
+      "sha256": "cb31c2a19353dba65a91f5203c94343fa7798627545644c9abd8d32319ebe09a",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3g.py",
+      "sha256": "77638bd072e0021c1661f3021e2d93eec7e463bfe2b68887a162850d0d4dc871",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3h.py",
+      "sha256": "32e622ed65696f514a526b0b99c6e62cba4418bb18bca98190582ba6c993a45d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3i.py",
+      "sha256": "5770346e923429abc856f4bb74396dc8c39da6d3abd63995f9dcfe54d4281ccc",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3j.py",
+      "sha256": "5335985e12169ea6d802077dbd934fa64b922e94a37bb06e291cf7f280a907f1",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3k.py",
+      "sha256": "4318083442659d1cee0dac75457c852a16eaacb79555c2cd880cd95ef95b9f6f",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3l.py",
+      "sha256": "67f1247c6c50ef47794529da3e288835bcdeffa3b935ea47d7ff570f0e0a7efb",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_t3m.py",
+      "sha256": "cc38c0c9c47b3487794517bf0ca3385037843867af6e18686eff7ce474f10776",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_wake_28_11.py",
+      "sha256": "aa175b2a9925e1d9ddbb52b4ce61d87da8801bded6415a86bf2e64683ece188d",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_center_worker_prompt.py",
+      "sha256": "c20c369c90aafb27029993a717e25f6d3671422f21ddfb7cb52019d20711f5ef",
+      "scope": "muse",
+      "environment": "muse"
+    },
+    {
+      "path": "tests/unit/test_guards.py",
+      "sha256": "4c0c750037c8d6ceb94956da8d829a57aa8a996d319aad9606e30ecfb5ed3c3d",
+      "scope": "muse",
+      "environment": "muse"
+    }
+  ],
+  "extra_scan": [
+    "muse-side/*.py",
+    "tests/unit/test_center_*.py"
+  ]
+}
