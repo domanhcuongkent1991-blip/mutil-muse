@@ -1731,11 +1731,15 @@ def center_file_chip_html(file_meta):
     name = file_meta.get("file_name") or ""
     if len(name) > 40:
         name = name[:37] + "…"
+    if file_meta.get("deleted"):
+        return ('<div class="center-file-chip">Tệp đính kèm đã bị xóa: '
+                '%s</div>' % esc(name))
     chip = (
         '<div class="center-file-chip">Tệp đính kèm: '
-        '<a href="/center/files/%s">%s</a> · %s</div>'
+        '<a href="/center/files/%s">%s</a> · %s '
+        '<button type="button" data-delete-file="%s">Xóa tệp</button></div>'
     ) % (esc(file_id), esc(name),
-         esc(human_file_size(file_meta.get("file_size"))))
+         esc(human_file_size(file_meta.get("file_size"))), esc(file_id))
     return _center_file_preview_html(file_meta) + chip
 
 
@@ -1832,17 +1836,21 @@ def center_message_bubble_html(message, account_names, task_titles=None,
                  'title="%s"></span>'
                  % (esc(color),
                     esc(account_names.get(sender, sender))))
+    delete_btn = ""
+    if isinstance(seq, int) and not isinstance(seq, bool):
+        delete_btn = (' <button type="button" data-delete-message="%d">'
+                      'Xóa tin</button>' % seq)
     return (
         '<div class="msg %s%s"%s data-from-account="%s">'
         '<div class="msg-head">%s<span class="chip %s">%s</span> '
         "<strong>%s</strong>"
-        ' <span class="meta">%s</span></div>'
+        ' <span class="meta">%s</span>%s</div>'
         "%s%s%s"
         "</div>"
     ) % (side, mention_owner, seq_attr, esc(sender), color_dot, chip,
          esc(CENTER_MESSAGE_KIND_LABELS.get(kind, kind)),
          esc(account_names.get(sender, sender)),
-         esc(when_text), task_line, body_html, file_html)
+         esc(when_text), delete_btn, task_line, body_html, file_html)
 
 
 def center_chat_html(messages, account_names, task_titles=None,
@@ -2646,9 +2654,16 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<input type="hidden" name="csrf_token" value="%s">'
         '<div class="actions"><button type="submit">Dọn ngay</button>'
         "</div></form>"
+        '<form method="post" action="/api/reset-messages-files">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label><input type="checkbox" name="confirm" value="1"> '
+        'Tôi xác nhận đặt lại toàn bộ tin nhắn và tệp về trống '
+        '(hệ lưu trữ bản cũ trước, từ chối khi còn việc đang mở)</label>'
+        '<div class="actions"><button type="submit">Đặt lại tin và tệp</button>'
+        "</div></form>"
         '<p id="ket-qua-don">Lần dọn cuối: %s</p>'
     ) % (esc(csrf_token), day_options, retention_options, near_full_pct,
-         esc(csrf_token), esc(last_text))
+         esc(csrf_token), esc(csrf_token), esc(last_text))
 
     # -- Nhóm 2: File (chỉ hiển thị, đợt 1 — Q4) ------------------------
     if isinstance(file_used_bytes, int) and file_used_bytes >= 0:

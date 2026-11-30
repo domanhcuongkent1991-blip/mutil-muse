@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from pc.center import center_store as store_mod
+
+
+class TestDocDanXoa(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "ui-config").mkdir(parents=True)
+        (self.root / "ui-config" / "accounts.json").write_text(json.dumps({
+            "accounts": {"muse-chinh": {"display_name": "Chinh",
+                                         "center_participating": True}}}))
+        self.store = store_mod.CenterStore(self.root)
+
+    def _msg(self, body, key):
+        return self.store.append_message(
+            "owner", "hoi", None, None, body, key, room="chung")
+
+    def test_feed_uses_index_and_delete_hides_message(self):
+        first = self._msg("tin mot", "m-0123456789ab")
+        self._msg("tin hai", "m-0123456789ac")
+        feed, latest, _floor = self.store.get_feed(0, limit=10, room="chung")
+        self.assertEqual(len(feed), 2)
+        self.assertTrue(self.store.event_index_path.exists())
+        seq = feed[0]["seq"]
+        self.store.delete_message(seq=seq)
+        feed2, latest2, _ = self.store.get_feed(0, limit=10, room="chung")
+        kinds = [item["kind"] for item in feed2]
+        self.assertIn("message_deleted", kinds)
+        self.assertEqual([i["seq"] for i in feed2 if i["kind"] == "message"],
+                         [feed[1]["seq"]])
+        self.assertGreater(latest2, latest)
+        self.assertEqual(self.store.room_unread_counts().get("chung", 0), 0)
+
+    def test_delete_file_marks_deleted(self):
+        meta = self.store.save_file("owner", "a.txt", b"abc")
+        self.store.delete_file_owner(meta["file_id"])
+        got = self.store.get_file_meta(meta["file_id"])
+        self.assertTrue(got["deleted"])
+        self.assertFalse(self.store.file_bytes_path(meta["file_id"]).exists())
+
+    def test_reset_archives_files_and_keeps_seq(self):
+        meta = self.store.save_file("owner", "a.txt", b"abc")
+        self._msg("tin", "m-0123456789ab")
+        before = self.store.latest_seq()
+        result = self.store.reset_messages_and_files()
+        self.assertEqual(self.store.latest_seq(), before)
+        self.assertFalse(self.store.file_bytes_path(meta["file_id"]).exists())
+        archives = list(self.store.archive_dir.glob("files-reset-*/*"))
+        self.assertTrue(archives)
+
+
+if __name__ == "__main__":
+    unittest.main()

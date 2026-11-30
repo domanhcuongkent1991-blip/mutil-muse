@@ -212,8 +212,19 @@ def read_messages_for_task(root, task_id):
     ghi tin; caller — worker — mới đọc nội dung để làm việc)."""
     path = Path(root) / "center_messages.jsonl"
     entries, _skipped = read_jsonl(path)
+    deleted_seqs = {
+        (e.get("record") or {}).get("deleted_seq") for e in entries
+        if isinstance(e, dict) and e.get("kind") == "message_deleted"}
+    deleted_files = {
+        (e.get("record") or {}).get("deleted_file_id") for e in entries
+        if isinstance(e, dict) and e.get("kind") == "file_deleted"}
     out = []
     for entry in entries:
+        if isinstance(entry, dict) and entry.get("kind") in (
+                "message_deleted", "file_deleted"):
+            continue
+        if isinstance(entry, dict) and entry.get("seq") in deleted_seqs:
+            continue
         if not isinstance(entry, dict):
             continue
         record = entry.get("record")
@@ -658,9 +669,16 @@ def read_local_messages(root):
     Tra ve list {"seq", "at", "msg_id", "record"} (chi entry hop le)."""
     path = Path(root) / "center_messages.jsonl"
     entries, _skipped = read_jsonl(path)
+    deleted_seqs = {
+        (e.get("record") or {}).get("deleted_seq") for e in entries
+        if isinstance(e, dict) and e.get("kind") == "message_deleted"}
     out = []
     for entry in entries:
         if not isinstance(entry, dict):
+            continue
+        if entry.get("kind") in ("message_deleted", "file_deleted"):
+            continue
+        if entry.get("seq") in deleted_seqs:
             continue
         record = entry.get("record")
         if not isinstance(record, dict):

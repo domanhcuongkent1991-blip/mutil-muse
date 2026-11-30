@@ -813,6 +813,12 @@ class UiApp:
             return self._handle_center_message(request, session)
         if path == "/center/mark-read":
             return self._handle_center_mark_read(request, session)
+        if path == "/center/delete-message":
+            return self._handle_center_delete_message(request, session)
+        if path == "/center/delete-file":
+            return self._handle_center_delete_file(request, session)
+        if path == "/api/reset-messages-files":
+            return self._handle_reset_messages_files(request, session)
         if path == "/api/center/unread":
             return self._handle_center_unread(request, session)
         if path == "/center/room":
@@ -2069,6 +2075,44 @@ class UiApp:
         read_seq = store.mark_room_read(room, seq)
         return self._with_security(Response.json(
             200, {"ok": True, "room": room, "read_seq": read_seq}))
+
+    def _handle_center_delete_message(self, request, session):
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        try:
+            seq = int(request.form_value("seq"))
+            result = self._center_store().delete_message(seq=seq)
+        except (TypeError, ValueError):
+            return self._with_security(Response.json(400, {"ok": False, "error": "bad_seq"}))
+        except center_store.CenterError as exc:
+            return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
+        return self._with_security(Response.json(200, {"ok": True, **result}))
+
+    def _handle_center_delete_file(self, request, session):
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        try:
+            result = self._center_store().delete_file_owner(request.form_value("file_id").strip())
+        except center_store.CenterError as exc:
+            return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
+        return self._with_security(Response.json(200, {"ok": True, **result}))
+
+    def _handle_reset_messages_files(self, request, session):
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        if request.form_value("confirm") != "1":
+            return self._with_security(Response.json(400, {"ok": False, "error": "confirm_required"}))
+        try:
+            self._center_store().reset_messages_and_files()
+        except center_store.CenterError as exc:
+            return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
+        return self._with_security(Response.redirect("/settings#ket-qua-don"))
 
     def _handle_center_unread(self, request, session):
         """GET /api/center/unread (v0.6.0, T3i): chi doc (GET), phien

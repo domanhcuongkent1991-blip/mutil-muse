@@ -273,7 +273,8 @@ def _append_messages(root, events, log_fn):
     theo seq (kéo lại cùng đợt không ghi thêm). Trả về số dòng mới."""
     message_events = [
         e for e in events
-        if isinstance(e, dict) and e.get("kind") == "message"
+        if isinstance(e, dict)
+        and e.get("kind") in ("message", "message_deleted", "file_deleted")
         and isinstance(e.get("seq"), int)
     ]
     if not message_events:
@@ -294,6 +295,7 @@ def _append_messages(root, events, log_fn):
         append_jsonl(path, {
             "seq": event["seq"],
             "at": event.get("at"),
+            "kind": event.get("kind"),
             "msg_id": event.get("msg_id"),
             "record": record,
         })

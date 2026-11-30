@@ -937,6 +937,7 @@ class CenterStore:
         self.root = Path(root)
         self.center_dir = self.root / "data" / "center"
         self.events_path = self.center_dir / "events.jsonl"
+        self.event_index_path = self.center_dir / "events.idx.jsonl"
         self.tasks_path = self.center_dir / "tasks_state.json"
         self.seq_path = self.center_dir / "seq.json"
         self.seen_path = self.center_dir / "seen_state.json"
@@ -1054,6 +1055,91 @@ class CenterStore:
         events.sort(key=lambda row: row["seq"])
         return events
 
+    def _event_index_entry(self, row, offset, length):
+        record = row.get("record") or {}
+        file_meta = record.get("file") or {}
+        return {
+            "seq": row.get("seq"), "offset": offset, "length": length,
+            "at": row.get("at"), "kind": row.get("kind"),
+            "task_id": row.get("task_id") or record.get("task_id"),
+            "msg_id": row.get("msg_id"),
+            "room": record.get("room") or ROOM_CHUNG,
+            "from_account": record.get("from_account"),
+            "mentions": record.get("mentions") or [],
+            "file_id": file_meta.get("file_id"),
+            "deleted_seq": record.get("deleted_seq"),
+            "deleted_file_id": record.get("deleted_file_id"),
+        }
+
+    def _build_event_index(self):
+        entries = []
+        try:
+            data = self.events_path.read_bytes()
+        except OSError:
+            return entries
+        offset = 0
+        for raw in data.split(b"\n"):
+            length = len(raw) + 1
+            if raw.strip():
+                try:
+                    row = json.loads(raw.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    row = None
+                if isinstance(row, dict) and isinstance(row.get("seq"), int):
+                    entries.append(self._event_index_entry(
+                        row, offset, len(raw)))
+            offset += length
+        entries.sort(key=lambda e: e["seq"])
+        try:
+            self.center_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.event_index_path.with_suffix(".tmp")
+            with open(tmp, "w", encoding="utf-8") as handle:
+                for entry in entries:
+                    handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                handle.flush(); os.fsync(handle.fileno())
+            os.replace(tmp, self.event_index_path)
+        except OSError:
+            pass
+        return entries
+
+    _index_cache = {}
+
+    def _read_event_index(self):
+        try:
+            stat = self.events_path.stat()
+            cache_key = (str(self.events_path), stat.st_size, stat.st_mtime_ns)
+            cached = self._index_cache.get(cache_key)
+            if cached is not None:
+                return cached
+            size = stat.st_size
+            raw_lines = self.event_index_path.read_text(
+                encoding="utf-8").splitlines()
+            entries = [json.loads(line) for line in raw_lines if line.strip()]
+        except (OSError, ValueError):
+            return self._build_event_index()
+        if not entries:
+            return entries if size == 0 else self._build_event_index()
+        last = entries[-1]
+        if last.get("offset", 0) + last.get("length", 0) + 1 != size:
+            return self._build_event_index()
+        self._index_cache.clear()
+        self._index_cache[cache_key] = entries
+        return entries
+
+    def _read_event_at(self, entry):
+        try:
+            with open(self.events_path, "rb") as handle:
+                handle.seek(entry["offset"])
+                raw = handle.read(entry["length"])
+            row = json.loads(raw.decode("utf-8"))
+            return row if isinstance(row, dict) else None
+        except (OSError, ValueError, UnicodeDecodeError, KeyError):
+            return None
+
+    def _deleted_message_seqs(self, entries):
+        return {e.get("deleted_seq") for e in entries
+                if e.get("kind") == "message_deleted"}
+
     def _read_tasks_locked(self):
         data = _read_json(self.tasks_path)
         if isinstance(data, dict) and isinstance(data.get("tasks"), dict):
@@ -1121,10 +1207,20 @@ class CenterStore:
         event["seq"] = seq
         existed = self.events_path.exists()
         self.center_dir.mkdir(parents=True, exist_ok=True)
+        offset = self.events_path.stat().st_size if existed else 0
+        raw = json.dumps(event, ensure_ascii=False)
         with open(self.events_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+            handle.write(raw + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+        try:
+            with open(self.event_index_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(self._event_index_entry(
+                    event, offset, len(raw.encode("utf-8"))),
+                    ensure_ascii=False) + "\n")
+                handle.flush(); os.fsync(handle.fileno())
+        except OSError:
+            pass
         if not existed:
             try:
                 os.chmod(self.events_path, 0o600)
@@ -1175,10 +1271,10 @@ class CenterStore:
             return self._read_tasks_locked()
 
     def latest_seq(self):
-        with self._locked():
-            events = self._read_events_locked()
-            seq, _floor = self._read_seq_locked(events)
-            return seq
+        data = _read_json(self.seq_path) or {}
+        entries = self._read_event_index()
+        return max(data.get("center_seq") or 0,
+                   entries[-1]["seq"] if entries else 0)
 
     def get_feed(self, since, limit=100, room=None,
                  visible_rooms=None):
@@ -1200,12 +1296,21 @@ class CenterStore:
         """
         if room is not None:
             room = parse_room(room)
-        events = self.read_events()
-        latest = max((row["seq"] for row in events), default=0)
-        floor = events[0]["seq"] if events else 0
+        entries = self._read_event_index()
+        latest_data = _read_json(self.seq_path) or {}
+        latest = latest_data.get("center_seq") or (
+            entries[-1]["seq"] if entries else 0)
+        seq_floor = latest_data.get("floor_seq") or 0
+        floor = entries[0]["seq"] if entries else max(seq_floor, latest)
+        deleted = self._deleted_message_seqs(entries)
         out = []
-        for row in events:
-            if row["seq"] <= since:
+        for entry in entries:
+            if entry["seq"] <= since:
+                continue
+            if entry["seq"] in deleted:
+                continue
+            row = self._read_event_at(entry)
+            if row is None:
                 continue
             kind = row.get("kind")
             if kind in ("task_created", "task_status", "task_reassigned"):
@@ -1227,6 +1332,9 @@ class CenterStore:
                 item = {"seq": row["seq"], "at": row.get("at"),
                         "kind": "message", "msg_id": row.get("msg_id"),
                         "record": record}
+            elif kind in ("message_deleted", "file_deleted"):
+                item = {"seq": row["seq"], "at": row.get("at"),
+                        "kind": kind, "record": row.get("record") or {}}
             else:
                 continue
             out.append(item)
@@ -1250,9 +1358,9 @@ class CenterStore:
             due = parse_iso_timestamp(task.get("due_at"))
             if due is not None and now > due:
                 overdue += 1
-        events = self.read_events()
-        last_write_at = events[-1].get("at") if events else None
-        latest = max((row["seq"] for row in events), default=0)
+        entries = self._read_event_index()
+        last_write_at = entries[-1].get("at") if entries else None
+        latest = self.latest_seq()
         return {"accounts": participating, "open_tasks": open_tasks,
                 "overdue_tasks": overdue, "latest_seq": latest,
                 "last_write_at": last_write_at}
@@ -2478,15 +2586,16 @@ class CenterStore:
         khong dung UI, khong co moc doc)."""
         state = self._read_state()
         counts = {}
-        for row in self.read_events():
-            if row.get("kind") != "message":
+        entries = self._read_event_index()
+        deleted = self._deleted_message_seqs(entries)
+        for entry in entries:
+            if entry.get("kind") != "message" or entry["seq"] in deleted:
                 continue
-            record = row.get("record") or {}
-            room = record.get("room") or ROOM_CHUNG
+            room = entry.get("room") or ROOM_CHUNG
             counts.setdefault(room, 0)
-            if record.get("from_account") == "owner":
+            if entry.get("from_account") == "owner":
                 continue
-            if row["seq"] > state.get(room, 0):
+            if entry["seq"] > state.get(room, 0):
                 counts[room] += 1
         return counts
 
@@ -2498,16 +2607,17 @@ class CenterStore:
         (tai khoan khong dung UI)."""
         state = self._read_state()
         rooms = set()
-        for row in self.read_events():
-            if row.get("kind") != "message":
+        entries = self._read_event_index()
+        deleted = self._deleted_message_seqs(entries)
+        for entry in entries:
+            if entry.get("kind") != "message" or entry["seq"] in deleted:
                 continue
-            record = row.get("record") or {}
-            if "owner" not in (record.get("mentions") or []):
+            if "owner" not in (entry.get("mentions") or []):
                 continue
-            if record.get("from_account") == "owner":
+            if entry.get("from_account") == "owner":
                 continue
-            room = record.get("room") or ROOM_CHUNG
-            if row["seq"] > state.get(room, 0):
+            room = entry.get("room") or ROOM_CHUNG
+            if entry["seq"] > state.get(room, 0):
                 rooms.add(room)
         return rooms
 
@@ -2547,6 +2657,8 @@ class CenterStore:
             return None
         if meta.get("file_id") != file_id:
             return None
+        if meta.get("deleted"):
+            return meta
         try:
             info = os.lstat(self.file_bytes_path(file_id))
         except OSError:
@@ -2661,6 +2773,57 @@ class CenterStore:
             os.replace(tmp_path, target)
             _write_json_atomic(self._file_meta_path(file_id), meta)
         return dict(meta)
+
+    def _mark_file_deleted_locked(self, file_id):
+        meta = self._read_file_meta_locked(file_id)
+        try:
+            self.file_bytes_path(file_id).unlink()
+        except OSError:
+            pass
+        if isinstance(meta, dict):
+            meta = dict(meta); meta["deleted"] = True
+            meta["deleted_at"] = now_iso()
+            _write_json_atomic(self._file_meta_path(file_id), meta)
+        return meta
+
+    def delete_message(self, seq=None, msg_id=None):
+        with self._locked():
+            entries = self._read_event_index()
+            target = next((e for e in entries if e.get("kind") == "message"
+                           and (e.get("seq") == seq or e.get("msg_id") == msg_id)), None)
+            if target is None:
+                raise CenterError(404, "message_not_found")
+            row = self._read_event_at(target)
+            record = (row or {}).get("record") or {}
+            task_id = record.get("task_id")
+            if task_id:
+                task = self._read_tasks_locked().get(task_id) or {}
+                if task.get("status") not in TERMINAL_STATUSES:
+                    raise CenterError(409, "open_task_message")
+            events = self._read_events_locked()
+            current_seq, _floor = self._read_seq_locked(events)
+            tombstone = {"kind": "message_deleted", "at": now_iso(),
+                         "record": {"deleted_seq": target["seq"],
+                                    "msg_id": target.get("msg_id")}}
+            self._append_event_locked(events, current_seq + 1, tombstone)
+            file_id = target.get("file_id")
+            if file_id:
+                self._mark_file_deleted_locked(file_id)
+            return {"deleted_seq": target["seq"]}
+
+    def delete_file_owner(self, file_id):
+        if not isinstance(file_id, str) or not FILE_ID_RE.match(file_id):
+            raise CenterError(400, "bad_file_id")
+        with self._locked():
+            if self._read_file_meta_locked(file_id) is None:
+                raise CenterError(404, "file_not_found")
+            events = self._read_events_locked()
+            current_seq, _floor = self._read_seq_locked(events)
+            self._append_event_locked(events, current_seq + 1, {
+                "kind": "file_deleted", "at": now_iso(),
+                "record": {"deleted_file_id": file_id}})
+            self._mark_file_deleted_locked(file_id)
+            return {"deleted_file_id": file_id}
 
     def delete_file(self, file_id):
         """Xoa bytes + sidecar cua 1 file (khi phat hien secret trong
@@ -3065,6 +3228,10 @@ class CenterStore:
         finally:
             os.close(fd)
         os.replace(tmp_path, self.events_path)
+        try:
+            self.event_index_path.unlink()
+        except OSError:
+            pass
         new_floor = max((row["seq"] for row in cut), default=floor)
         self._write_seq_locked(seq, new_floor)
         # Don file (v0.2.5): tin bi prune -> file cua tin do bi
@@ -3142,6 +3309,107 @@ class CenterStore:
                     "bytes_freed": result["bytes_freed"],
                     "errors": result["errors"]}
 
+    def reset_messages_and_files(self, now=None):
+        """Dat lai tin nhan + file ve trong (chu nhan yeu cau rieng).
+
+        Luu tru toan bo su kien tin nhan vao ``archive/`` truoc khi
+        cat khoi ``events.jsonl``; giu nguyen su kien viec, snapshot
+        viec, tai khoan va ``center_seq`` (so thu tu khong lui, tin
+        moi tiep tuc tu seq cu + 1 de con tro cac tai khoan khong bi
+        stale). Xoa toan bo cap bytes+sidecar trong kho file. Tu
+        choi khi con viec dang mo de khong lam mat ngu canh dang lam.
+        Tra ve thong ke, khong chua noi dung tin/file.
+        """
+        if now is None:
+            now = datetime.now(timezone.utc)
+        with self._locked():
+            tasks = self._read_tasks_locked()
+            open_tasks = [tid for tid, task in tasks.items()
+                          if task.get("status") not in TERMINAL_STATUSES]
+            if open_tasks:
+                raise CenterError(409, "open_tasks_exist")
+            events = self._read_events_locked()
+            seq, _floor = self._read_seq_locked(events)
+            messages = [row for row in events
+                        if row.get("kind") == "message"]
+            keep = [row for row in events
+                    if row.get("kind") != "message"]
+            archive_file = None
+            if messages:
+                stamp_tag = now.strftime("%Y%m%d-%H%M%S")
+                self.archive_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chmod(self.archive_dir, 0o700)
+                except OSError:
+                    pass
+                archive_path = self.archive_dir / (
+                    "messages-reset-%s.jsonl" % stamp_tag)
+                with open(archive_path, "a", encoding="utf-8") as handle:
+                    for row in messages:
+                        handle.write(json.dumps(row, ensure_ascii=False)
+                                     + "\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                try:
+                    os.chmod(archive_path, 0o600)
+                except OSError:
+                    pass
+                archive_file = archive_path.name
+            tmp_path = self.events_path.with_suffix(".jsonl.tmp")
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                         0o600)
+            try:
+                for row in keep:
+                    os.write(fd, (json.dumps(row, ensure_ascii=False)
+                                  + "\n").encode("utf-8"))
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp_path, self.events_path)
+            try:
+                self.event_index_path.unlink()
+            except OSError:
+                pass
+            new_floor = keep[0]["seq"] if keep else seq
+            self._write_seq_locked(seq, new_floor)
+            files_deleted = 0
+            bytes_freed = 0
+            try:
+                entries = list(self.files_dir.iterdir())
+            except OSError:
+                entries = []
+            file_ids = set()
+            for entry in entries:
+                name = entry.name
+                if name.endswith(".meta.json"):
+                    file_ids.add(name[:-len(".meta.json")])
+                elif FILE_ID_RE.match(name):
+                    file_ids.add(name)
+            file_archive_dir = self.archive_dir / (
+                "files-reset-%s" % now.strftime("%Y%m%d-%H%M%S"))
+            for file_id in sorted(file_ids):
+                if not FILE_ID_RE.match(file_id):
+                    continue
+                existed = (self.file_bytes_path(file_id).exists()
+                           or self._file_meta_path(file_id).exists())
+                if existed:
+                    file_archive_dir.mkdir(parents=True, exist_ok=True)
+                    for src in (self.file_bytes_path(file_id),
+                                self._file_meta_path(file_id)):
+                        if src.exists():
+                            (file_archive_dir / src.name).write_bytes(
+                                src.read_bytes())
+                bytes_freed += self._delete_file_pair_locked(file_id)
+                if existed:
+                    files_deleted += 1
+            _write_json_atomic(self.typing_path, {})
+            return {"messages_archived": len(messages),
+                    "events_kept": len(keep),
+                    "files_deleted": files_deleted,
+                    "bytes_freed": bytes_freed,
+                    "latest_seq": seq,
+                    "archive_file": archive_file}
+
     def store_total_bytes(self):
         """Tong dung luong kho file (tinh nhanh, giu khoa) — dung cho
         trang Cai dat chung + kiem tra truoc khi tai len."""
@@ -3166,8 +3434,12 @@ def main(argv=None):
         description="Kho trung tam — don dep (T3f).")
     parser.add_argument("--root", default=None,
                         help="thu muc goc multibot (mac dinh ~/multibot/)")
-    parser.add_argument("command", choices=["prune", "prune-files"],
+    parser.add_argument("command",
+                        choices=["prune", "prune-files",
+                                 "reset-messages-files"],
                         help="lenh don dep")
+    parser.add_argument("--confirm-reset", action="store_true",
+                        help="xac nhan dat lai tin nhan + file ve trong")
     parser.add_argument("--cursors-file", default=None,
                         help="file trang thai fetch de lay cursor cac tai "
                         "khoan (mac dinh <root>/gateway-fetch-state.json); "
@@ -3191,6 +3463,18 @@ def main(argv=None):
         return 0
     if args.command == "prune-files":
         stats = store.prune_files()
+        print(json.dumps(stats, ensure_ascii=False))
+        return 0
+    if args.command == "reset-messages-files":
+        if not args.confirm_reset:
+            sys.stderr.write(
+                "tu choi: reset-messages-files can --confirm-reset\\n")
+            return 2
+        try:
+            stats = store.reset_messages_and_files()
+        except CenterError as exc:
+            sys.stderr.write("tu choi: %s\\n" % exc.error)
+            return 1
         print(json.dumps(stats, ensure_ascii=False))
         return 0
     return 2
