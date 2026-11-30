@@ -318,9 +318,19 @@ def build_brief(root, account_id, room, seqs, now=None,
     root = Path(root)
     if now is None:
         now = now_epoch()
-    seq_set = set(seqs)
     messages = [entry for entry in center_dispatcher.read_local_messages(root)
                 if (entry["record"].get("room") or "chung") == room]
+    state = center_dispatcher.read_chat_state(root, account_id)
+    marker = center_dispatcher.replied_up_to_seq(state, room)
+    handled = center_dispatcher.handled_seqs(state, room)
+    by_seq = {entry["seq"]: entry for entry in messages}
+    seqs = [
+        int(seq) for seq in seqs
+        if int(seq) > marker and int(seq) not in handled
+        and not center_dispatcher._is_loop_rereply(
+            (by_seq.get(int(seq)) or {}).get("record") or {})
+    ]
+    seq_set = set(seqs)
     snapshot = [entry for entry in messages if entry["seq"] in seq_set]
     recent = messages[-RECENT_LIMIT:]
     titles = _task_titles(root)

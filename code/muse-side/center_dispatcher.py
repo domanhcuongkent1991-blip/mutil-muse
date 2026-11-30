@@ -83,6 +83,7 @@ import muse_common  # noqa: F401  (đưa repo root lên sys.path)
 import center_claims
 import center_discussion
 import center_ledger
+import center_state_lock
 from muse_common import (
     append_jsonl,
     atomic_write_json,
@@ -579,6 +580,79 @@ def _is_loop_rereply(record):
     )
 
 
+def _task_handled_evidence(root, account_id, messages):
+    """Seq da xu ly qua lan viec, kem ma viec lam bang chung."""
+    by_msg_id = {
+        entry.get("msg_id"): entry for entry in messages
+        if isinstance(entry.get("msg_id"), str)
+    }
+    by_task = {}
+    for entry in messages:
+        task_id = (entry.get("record") or {}).get("task_id")
+        if isinstance(task_id, str) and task_id:
+            by_task.setdefault(task_id, []).append(entry)
+    evidence = {}
+    for item in read_local_tasks(root):
+        record = item["record"]
+        task_id = item["task_id"]
+        reported = account_id in _reported_by_list(
+            record.get("reported_by"))
+        terminal = record.get("status") in TERMINAL_STATUSES
+        assigned = account_id in _assignee_list(
+            record.get("assigned_to"))
+        if not reported and not (terminal and assigned):
+            continue
+        seqs = []
+        if isinstance(item.get("seq"), int):
+            seqs.append(item["seq"])
+        source = by_msg_id.get(record.get("source_msg_id"))
+        if source is not None:
+            seqs.append(source["seq"])
+        seqs.extend(entry["seq"] for entry in by_task.get(task_id, []))
+        for seq in seqs:
+            entry = next(
+                (e for e in messages if e["seq"] == seq), None)
+            room = ((entry or {}).get("record") or {}).get("room") \
+                or "chung"
+            evidence.setdefault(room, {})[int(seq)] = task_id
+    return evidence
+
+
+def _record_task_handled_seqs(root, account_id, evidence):
+    """Ghi handled_seqs tu lan viec, giu nguyen moc da tra loi."""
+    if not evidence:
+        return
+    with center_state_lock.chat_state_lock(root, account_id):
+        state = read_chat_state(root, account_id)
+        rooms = dict(state.get("rooms") or {})
+        changed = False
+        for room, seq_map in evidence.items():
+            entry = dict(rooms.get(room) or {})
+            handled = handled_seqs(state, room) | set(seq_map)
+            old_evidence = entry.get("handled_evidence")
+            merged_evidence = dict(old_evidence) \
+                if isinstance(old_evidence, dict) else {}
+            for seq, task_id in seq_map.items():
+                merged_evidence[str(seq)] = task_id
+            if sorted(handled) != entry.get("handled_seqs") \
+                    or merged_evidence != old_evidence:
+                entry["handled_seqs"] = sorted(handled)
+                entry["handled_evidence"] = merged_evidence
+                rooms[room] = entry
+                changed = True
+        if changed:
+            ensure_dir(Path(root) / CHAT_STATE_DIRNAME)
+            atomic_write_json(
+                chat_state_path(root, account_id),
+                {
+                    "account_id": account_id,
+                    "rooms": rooms,
+                    "discussion_rounds":
+                        state.get("discussion_rounds") or {},
+                },
+            )
+
+
 def read_local_messages(root):
     """Moi tin local trong center_messages.jsonl, theo seq tang dan.
     Tra ve list {"seq", "at", "msg_id", "record"} (chi entry hop le)."""
@@ -761,15 +835,19 @@ def _wake_eligible_by_room(root, account_id, deps, now):
         else bool(participating_fn(account_id))
     discussion_enabled = True if discussion_fn is None \
         else bool(discussion_fn(account_id))
+    messages = read_local_messages(root)
+    evidence = _task_handled_evidence(root, account_id, messages)
+    _record_task_handled_seqs(root, account_id, evidence)
     by_room = {}
-    for entry in read_local_messages(root):
+    for entry in messages:
         record = entry["record"]
         room = record.get("room") or "chung"
         if not isinstance(room, str):
             continue
         ctx = {
             "replied_up_to_seq": replied_up_to_seq(state, room),
-            "handled_seqs": handled_seqs(state, room),
+            "handled_seqs": handled_seqs(state, room)
+            | set((evidence.get(room) or {}).keys()),
             "source_msg_ids": source_ids,
             "discussion_rounds": state.get("discussion_rounds") or {},
             "participating": participating,
