@@ -1071,6 +1071,27 @@ APP_JS = """
       });
     }
 
+    box.addEventListener("click", function (event) {
+      var msgBtn = event.target.closest("[data-delete-message]");
+      var fileBtn = event.target.closest("[data-delete-file]");
+      if (!msgBtn && !fileBtn) { return; }
+      if (!window.confirm("Xóa mục này khỏi trung tâm?")) { return; }
+      var url = msgBtn ? "/center/delete-message" : "/center/delete-file";
+      var body = "csrf_token=" + encodeURIComponent(chatCsrfToken()) +
+        (msgBtn ? "&seq=" + encodeURIComponent(msgBtn.getAttribute("data-delete-message"))
+                : "&file_id=" + encodeURIComponent(fileBtn.getAttribute("data-delete-file")));
+      fetch(url, {method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: body})
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
+          if (data && data.ok === true) {
+            var bubble = event.target.closest(".msg");
+            if (msgBtn && bubble) { bubble.remove(); }
+            if (fileBtn) { fileBtn.closest(".center-file-chip").textContent = "Tệp đính kèm đã bị xóa."; }
+          } else { window.alert("Không xóa được: " + ((data && data.error) || "lỗi")); }
+        }).catch(function () { window.alert("Không xóa được, thử lại sau."); });
+    });
+
     function loadOlder() {
       // Dang tai them thi cuon tiep khong goi them request — toi da
       // 1 request before_seq tai mot thoi diem (NT-2.5).
