@@ -2654,6 +2654,13 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<input type="hidden" name="csrf_token" value="%s">'
         '<div class="actions"><button type="submit">Dọn ngay</button>'
         "</div></form>"
+        '<form method="post" action="/api/archive-terminal-tasks">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label><input type="checkbox" name="confirm" value="1"> '
+        'Tôi xác nhận lưu trữ mọi việc đã xác nhận/hủy khỏi danh sách '
+        '(hệ giữ bản lưu trữ để tra cứu, việc đang mở không bị chạm)</label>'
+        '<div class="actions"><button type="submit">Lưu trữ việc đã đóng</button>'
+        "</div></form>"
         '<form method="post" action="/api/reset-messages-files">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<label><input type="checkbox" name="confirm" value="1"> '
@@ -2663,7 +2670,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         "</div></form>"
         '<p id="ket-qua-don">Lần dọn cuối: %s</p>'
     ) % (esc(csrf_token), day_options, retention_options, near_full_pct,
-         esc(csrf_token), esc(csrf_token), esc(last_text))
+         esc(csrf_token), esc(csrf_token), esc(csrf_token), esc(last_text))
 
     # -- Nhóm 2: File (chỉ hiển thị, đợt 1 — Q4) ------------------------
     if isinstance(file_used_bytes, int) and file_used_bytes >= 0:
