@@ -638,6 +638,10 @@ def _cli_release_room(args):
               file=sys.stderr)
         return 0
     holder = claim.get("holder") if isinstance(claim, dict) else None
+    if isinstance(claim, dict) and claim.get("wake_emitted_at"):
+        print("center_claims release-room: claim da phat wake — "
+              "khong go qua duong plan chua wake", file=sys.stderr)
+        return 0
     if holder != args.holder:
         print("center_claims release-room: holder lech (claim dang "
               "do %s giu) — khong go claim phong %s cua %s"
@@ -689,6 +693,10 @@ def _cli_release_task(args):
               file=sys.stderr)
         return 0
     holder = claim.get("holder") if isinstance(claim, dict) else None
+    if isinstance(claim, dict) and claim.get("wake_emitted_at"):
+        print("center_claims release-task: claim da phat wake — "
+              "khong go qua duong plan chua wake", file=sys.stderr)
+        return 0
     if holder != args.holder:
         print("center_claims release-task: holder lech (claim dang "
               "do %s giu) — khong go claim viec %s cua %s"
