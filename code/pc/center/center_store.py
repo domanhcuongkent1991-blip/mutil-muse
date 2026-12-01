@@ -1317,6 +1317,11 @@ class CenterStore:
                 item = {"seq": row["seq"], "at": row.get("at"),
                         "kind": "task", "task_id": row.get("task_id"),
                         "record": row.get("record")}
+            elif kind == "task_archived":
+                item = {"seq": row["seq"], "at": row.get("at"),
+                        "kind": "task_archived",
+                        "task_id": row.get("task_id"),
+                        "record": row.get("record") or {}}
             elif kind == "message":
                 record = row.get("record") or {}
                 msg_room = record.get("room") or ROOM_CHUNG
@@ -2993,6 +2998,11 @@ class CenterStore:
                     record = row.get("record") or {}
                     if record.get("task_id"):
                         tasks[record["task_id"]] = _normalize_task(record)
+                elif kind == "task_archived":
+                    record = row.get("record") or {}
+                    archived_id = record.get("task_id") or row.get("task_id")
+                    if archived_id:
+                        tasks.pop(archived_id, None)
             seen = self._read_seen_locked()
             dropped = 0
             for task_id, task in tasks.items():
@@ -3410,6 +3420,70 @@ class CenterStore:
                     "latest_seq": seq,
                     "archive_file": archive_file}
 
+    def archive_terminal_tasks(self, now=None):
+        """Luu tru viec da dong khoi danh sach hien thi (01/12).
+
+        Ghi toan bo ban ghi viec terminal vao
+        ``archive/tasks-archived-<moc gio>.jsonl`` (fsync, 600),
+        ghi su kien ``task_archived`` cho tung viec de cac tai
+        khoan dong bo xoa ban sao, roi bo viec khoi snapshot
+        ``tasks_state.json``. Viec dang mo khong bi cham. Seq
+        khong lui. Tra ve thong ke, khong chua noi dung viec.
+        """
+        if now is None:
+            now = datetime.now(timezone.utc)
+        with self._locked():
+            tasks = self._read_tasks_locked()
+            terminal = {
+                tid: task for tid, task in tasks.items()
+                if task.get("status") in TERMINAL_STATUSES}
+            if not terminal:
+                return {"tasks_archived": 0, "tasks_remaining": len(tasks),
+                        "archive_file": None}
+            stamp_tag = now.strftime("%Y%m%d-%H%M%S")
+            self.archive_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(self.archive_dir, 0o700)
+            except OSError:
+                pass
+            archive_path = self.archive_dir / (
+                "tasks-archived-%s.jsonl" % stamp_tag)
+            with open(archive_path, "a", encoding="utf-8") as handle:
+                for task_id in sorted(terminal):
+                    handle.write(json.dumps(
+                        terminal[task_id], ensure_ascii=False) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(archive_path, 0o600)
+            except OSError:
+                pass
+            events = self._read_events_locked()
+            seq, floor = self._read_seq_locked(events)
+            archived_at = now.isoformat()
+            for task_id in sorted(terminal):
+                seq += 1
+                event = {
+                    "at": archived_at,
+                    "kind": "task_archived",
+                    "task_id": task_id,
+                    "record": {
+                        "task_id": task_id,
+                        "archived_at": archived_at,
+                        "previous_status": terminal[task_id].get("status"),
+                    },
+                }
+                self._append_event_locked(events, seq, event)
+                events.append(dict(event, seq=seq))
+            remaining = {
+                tid: task for tid, task in tasks.items()
+                if tid not in terminal}
+            self._write_tasks_locked(remaining)
+            return {"tasks_archived": len(terminal),
+                    "tasks_remaining": len(remaining),
+                    "archive_file": archive_path.name,
+                    "latest_seq": seq}
+
     def store_total_bytes(self):
         """Tong dung luong kho file (tinh nhanh, giu khoa) — dung cho
         trang Cai dat chung + kiem tra truoc khi tai len."""
@@ -3436,7 +3510,8 @@ def main(argv=None):
                         help="thu muc goc multibot (mac dinh ~/multibot/)")
     parser.add_argument("command",
                         choices=["prune", "prune-files",
-                                 "reset-messages-files"],
+                                 "reset-messages-files",
+                                 "archive-terminal-tasks"],
                         help="lenh don dep")
     parser.add_argument("--confirm-reset", action="store_true",
                         help="xac nhan dat lai tin nhan + file ve trong")
@@ -3475,6 +3550,14 @@ def main(argv=None):
         except CenterError as exc:
             sys.stderr.write("tu choi: %s\\n" % exc.error)
             return 1
+        print(json.dumps(stats, ensure_ascii=False))
+        return 0
+    if args.command == "archive-terminal-tasks":
+        if not args.confirm_reset:
+            sys.stderr.write(
+                "tu choi: archive-terminal-tasks can --confirm-reset\\n")
+            return 2
+        stats = store.archive_terminal_tasks()
         print(json.dumps(stats, ensure_ascii=False))
         return 0
     return 2

@@ -819,6 +819,8 @@ class UiApp:
             return self._handle_center_delete_file(request, session)
         if path == "/api/reset-messages-files":
             return self._handle_reset_messages_files(request, session)
+        if path == "/api/archive-terminal-tasks":
+            return self._handle_archive_terminal_tasks(request, session)
         if path == "/api/center/unread":
             return self._handle_center_unread(request, session)
         if path == "/center/room":
@@ -2110,6 +2112,19 @@ class UiApp:
             return self._with_security(Response.json(400, {"ok": False, "error": "confirm_required"}))
         try:
             self._center_store().reset_messages_and_files()
+        except center_store.CenterError as exc:
+            return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
+        return self._with_security(Response.redirect("/settings#ket-qua-don"))
+
+    def _handle_archive_terminal_tasks(self, request, session):
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        if request.form_value("confirm") != "1":
+            return self._with_security(Response.json(400, {"ok": False, "error": "confirm_required"}))
+        try:
+            self._center_store().archive_terminal_tasks()
         except center_store.CenterError as exc:
             return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
         return self._with_security(Response.redirect("/settings#ket-qua-don"))

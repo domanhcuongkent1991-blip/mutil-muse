@@ -77,6 +77,7 @@ test được không cần hook thật::
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import muse_common  # noqa: F401  (đưa repo root lên sys.path)
@@ -1011,6 +1012,26 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
             _wlog.record(root, account_id, _room, "eligible")
     except Exception:
         pass
+    # Claim chat da tra loi xong (moc da qua het seq cua claim) thi
+    # giai phong ngay; khong de cap worker chan phong khac toi het
+    # lease tien do (test that 01/12: claim seq da xong van running).
+    _state_now = read_chat_state(root, account_id)
+    for _info in center_claims.list_claims(
+            root, account_id=account_id, now=now):
+        _tid = _info.get("task_id") or ""
+        if not center_claims.is_chat_room_claim(_tid):
+            continue
+        if _info.get("phase") != center_claims.PHASE_RUNNING:
+            continue
+        _seqs = _info.get("seqs") or []
+        if not _seqs:
+            continue
+        _room = ("dm:%s" % account_id
+                 if _tid.startswith(center_claims.CHAT_CLAIM_PREFIX + "dm-")
+                 else "chung")
+        if replied_up_to_seq(_state_now, _room) >= max(_seqs):
+            center_claims.release(root, account_id, _tid,
+                                  wake_id=_info.get("wake_id"))
     rooms = sorted(by_room, key=lambda r: (
         0 if _room_is_owner(r, by_room[r], account_id) else 1,
         by_room[r][0]["seq"]))
@@ -1027,6 +1048,13 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
                 else:
                     continue
             elif phase == center_claims.PHASE_RESERVED:
+                # Wake da phat that thi cho worker ack trong han;
+                # khong phat wake lap moi chu ky (test that 01/12:
+                # lan nhanh 5 giay phat 4 wake cho cung mot tin).
+                _emitted = info.get("wake_emitted_at")
+                if isinstance(_emitted, (int, float)) \
+                        and now - _emitted < center_claims.ACK_WAIT_SECONDS:
+                    continue
                 # Re-wake cung wake_id: claim reserved khong chan
                 # replan; cap khong tinh reserved qua 90s.
                 _enqueue_early_typing(root, account_id, room, seqs, log_fn)
@@ -1614,8 +1642,33 @@ def run_cycle(root, deps=None, now=None):
     if not account_ids:
         log_fn("center_dispatcher: khong co tai khoan nao co cau hinh")
         return {"accounts": {}}
-    results = {}
-    for account_id in account_ids:
-        results[account_id] = run_cycle_for_account(
-            root, account_id, deps=deps, now=now)
+    # (Giai doan 1 lan nhanh, 01/12) Khoa lap ke hoach duy nhat:
+    # hai duong chay (hook cu + lan nhanh) khong bao gio lap ke
+    # hoach dong thoi. Khoa file flock bao tron chu trinh plan.
+    import fcntl as _fcntl
+    import time as _time
+    lock_path = Path(root) / "center_planner.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.time()
+    with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+        _fcntl.flock(lock_handle.fileno(), _fcntl.LOCK_EX)
+        results = {}
+        for account_id in account_ids:
+            results[account_id] = run_cycle_for_account(
+                root, account_id, deps=deps, now=now)
+    try:
+        generation = None
+        gen_path = Path(root) / "center_snapshot_gen.json"
+        if gen_path.exists():
+            generation = json.loads(
+                gen_path.read_text(encoding="utf-8")).get("generation")
+        with open(Path(root) / "center_metrics.jsonl", "a",
+                  encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "ts": started, "event": "plan_done",
+                "generation": generation,
+                "duration_ms": int((_time.time() - started) * 1000),
+            }) + "\n")
+    except (OSError, ValueError):
+        pass
     return {"accounts": results}

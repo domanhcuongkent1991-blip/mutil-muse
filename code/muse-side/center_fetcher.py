@@ -407,6 +407,19 @@ def _fetch_one_account(root, account_id, config, log_fn, alert_fn):
                 # (Dot 1 G3, 28/11) Ghi loi thi KHONG tien cursor:
                 # dot sau keo lai, khong mat tin am tham.
                 write_failed = True
+        elif event.get("kind") == "task_archived":
+            # Viec da luu tru o hub: xoa ban sao local de danh
+            # sach viec cua tai khoan khong con viec da dong.
+            archived_id = _valid_task_id(event.get("task_id"))
+            if archived_id is not None:
+                try:
+                    (Path(root) / "center_tasks"
+                     / ("%s.json" % archived_id)).unlink()
+                    stats["new_tasks"] += 1
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    write_failed = True
         elif event.get("kind") == "message":
             pass  # ghi tập trung ở bước append bên dưới (chống trùng)
         else:
@@ -521,6 +534,26 @@ def _run_cycle_locked(root, config_dir, log_fn, alert_fn):
                 "error": "exception",
             }
             errors.append(account_id)
+    # (Giai doan 1 lan nhanh) Cong bo snapshot theo the he chi khi
+    # ca dot keo hoan chinh; loi/exception thi giu the he va cursor
+    # cu, khong cong bo ban nua chung.
+    batch_ok = not errors and all(
+        not (r or {}).get("error") for r in results.values())
+    if batch_ok:
+        try:
+            gen_path = Path(root) / "center_snapshot_gen.json"
+            generation = 0
+            if gen_path.exists():
+                generation = int(json.loads(
+                    gen_path.read_text(encoding="utf-8")).get("generation") or 0)
+            atomic_write_json(gen_path, {
+                "generation": generation + 1,
+                "fetched_at": now_iso(),
+                "accounts": {a: r.get("cursor_after")
+                             for a, r in results.items()},
+            })
+        except (OSError, ValueError):
+            pass
     return {"skipped": False, "accounts": results, "errors": errors}
 
 
