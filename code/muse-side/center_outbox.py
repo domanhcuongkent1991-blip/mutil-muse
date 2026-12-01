@@ -469,7 +469,8 @@ def load_cursor(path):
 
 
 def save_cursor(path, line):
-    atomic_write_json(path, {"line": line})
+    current = load_cursor(path).get("line", 0)
+    atomic_write_json(path, {"line": max(int(current), int(line))})
 
 
 def _outbox_state_path(root, account_id):
@@ -886,8 +887,45 @@ def _post_row(opener, config, row, http_post_fn):
                       FLUSH_TIMEOUT_SECONDS, config.get("account_id"))
 
 
+def flush_many(root, account_id=None, max_lines=3, config=None,
+               log_fn=None, alert_fn=None, http_post_fn=None):
+    """Day toi da ``max_lines`` dong theo thu tu duoi khoa day
+    rieng (giai doan 1 lan nhanh). Dung ngay khi gap loi tam thoi
+    (429/5xx/mang) de khong don hub."""
+    import fcntl as _fcntl
+    lock_path = Path(root) / "center_outbox_flush.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    total = {"sent": 0, "duplicates": 0, "dropped": 0}
+    with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+        _fcntl.flock(lock_handle.fileno(), _fcntl.LOCK_EX)
+        for _ in range(max(1, int(max_lines))):
+            stats = _flush_locked(root, account_id=account_id, config=config,
+                          log_fn=log_fn, alert_fn=alert_fn,
+                          http_post_fn=http_post_fn)
+            for key in total:
+                total[key] += int(stats.get(key) or 0)
+            if stats.get("error") or not stats.get("pending"):
+                break
+            if stats.get("sent", 0) == 0 and stats.get("dropped", 0) == 0:
+                break
+    return total
+
+
 def flush(root, account_id=None, config=None, log_fn=None, alert_fn=None,
           http_post_fn=None):
+    """Đẩy 1 dòng dưới khóa đẩy chung cho mọi đường gọi."""
+    import fcntl as _fcntl
+    lock_path = Path(root) / "center_outbox_flush.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+        _fcntl.flock(lock_handle.fileno(), _fcntl.LOCK_EX)
+        return _flush_locked(root, account_id=account_id, config=config,
+                             log_fn=log_fn, alert_fn=alert_fn,
+                             http_post_fn=http_post_fn)
+
+
+def _flush_locked(root, account_id=None, config=None, log_fn=None,
+                  alert_fn=None, http_post_fn=None):
     """Đẩy tối đa 1 dòng outbox chưa đồng bộ về hub. Trả về dict thống
     kê (không nội dung, không secret).
 
