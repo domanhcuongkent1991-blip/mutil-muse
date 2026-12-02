@@ -1156,7 +1156,9 @@ class UiApp:
             summaries = [s for s in summaries
                          if s.get("owner_account") == account_filter]
         if tab == "center":
-            return chips_html + nav + self._center_fragment(params, now)
+            return chips_html + nav + self._center_fragment(
+                params, now,
+                session.get("csrf_token", "") if session else "")
         if tab == "chat":
             # Tab Chat: phan fragment chi co thanh tab (huy hieu
             # cap nhat theo polling 5 giay); khung chat + phong +
@@ -1615,7 +1617,7 @@ class UiApp:
         dấu), không suy từ mốc tạo việc."""
         return ui_store.read_center_fetch_state(self.root)
 
-    def _center_fragment(self, params, now):
+    def _center_fragment(self, params, now, csrf_token=""):
         """Fragment tab Trung tâm (trong polling 5 giây): tổng quan ->
         việc (+ lọc, quá hạn lên đầu) -> tài khoản (đủ 4 mục + mã bí
         mật, SPEC TT11 / DESIGN §9). Đếm đang làm/quá hạn trên TOÀN BỘ
@@ -1719,12 +1721,17 @@ class UiApp:
         except OSError:
             _chat_unread = {}
             _chat_mention = set()
+        done_task_count = sum(
+            1 for t in all_tasks
+            if t.get("status") in center_store.TERMINAL_STATUSES)
         return ui_pages.center_fragment_html(
             tasks, accounts, health, filters, names, now,
             orphan_task_ids=orphan_ids,
             partial_suspended=partial_suspended,
             chat_unread_total=sum(_chat_unread.values()),
-            chat_has_mention=bool(_chat_mention))
+            chat_has_mention=bool(_chat_mention),
+            csrf_token=csrf_token,
+            done_task_count=done_task_count)
 
     def _center_chat_messages(self, chat_limit, room="chung",
                               before_seq=None, after_seq=None,
@@ -2127,6 +2134,10 @@ class UiApp:
             self._center_store().archive_terminal_tasks()
         except center_store.CenterError as exc:
             return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
+        # Nut xoa o danh sach viec (tab Trung tam) quay ve tab Trung
+        # tam; form o Cai dat giu dich cu.
+        if request.form_value("next") == "center":
+            return self._with_security(Response.redirect("/?tab=center"))
         return self._with_security(Response.redirect("/settings#ket-qua-don"))
 
     def _handle_center_unread(self, request, session):

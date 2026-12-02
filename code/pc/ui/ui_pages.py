@@ -1593,7 +1593,8 @@ def view_secret_page_html(account_id, display_name, fetch_secret,
 def center_fragment_html(tasks, accounts, health, filters,
                          account_names, now, orphan_task_ids=None,
                          partial_suspended=None, chat_unread_total=0,
-                         chat_has_mention=False):
+                         chat_has_mention=False, csrf_token="",
+                         done_task_count=0):
     """Fragment tab Trung tâm (trong polling 5 giây): tổng quan ->
     danh sách việc (+ lọc) -> danh sách tài khoản -> dòng dẫn "Mở
     khung chat →". Khung chat + form tạo việc KHÔNG ở đây: khung chat
@@ -1644,9 +1645,26 @@ def center_fragment_html(tasks, accounts, health, filters,
     chat_lead = (
         '<p class="center-chat-lead"><a href="/?tab=chat">'
         "Mở khung chat →</a>%s</p>" % chat_badge)
+    # Nut xoa viec da xong ngay tai danh sach viec (chu nhan yeu cau
+    # 02/12/2026): dung lai duong luu tru viec da dong (giu ban luu
+    # tru de tra cuu, viec dang mo khong bi cham), chi hien khi co
+    # viec da xong va co CSRF cua phien.
+    delete_done_html = ""
+    if done_task_count and csrf_token:
+        delete_done_html = (
+            '<form method="post" action="/api/archive-terminal-tasks">'
+            '<input type="hidden" name="csrf_token" value="%s">'
+            '<input type="hidden" name="next" value="center">'
+            '<label><input type="checkbox" name="confirm" value="1"> '
+            "Tôi xác nhận xóa %d việc đã xong khỏi danh sách "
+            "(hệ giữ bản lưu trữ để tra cứu, việc đang mở không bị "
+            "chạm)</label>"
+            '<div class="actions"><button type="submit">'
+            "Xóa việc đã xong (%d)</button></div></form>"
+        ) % (esc(csrf_token), done_task_count, done_task_count)
     return (
         "%s"
-        "<h2>Việc%s</h2>%s%s"
+        "<h2>Việc%s</h2>%s%s%s"
         "<h2>Tài khoản%s</h2>%s%s%s"
         "%s"
     ) % (
@@ -1656,6 +1674,7 @@ def center_fragment_html(tasks, accounts, health, filters,
             ((a.get("account_id") if isinstance(a, dict) else a[0]),
              (a.get("display_name") if isinstance(a, dict) else a[1]))
             for a in accounts]),
+        delete_done_html,
         rows,
         _node_badge_html(len(accounts)),
         account_actions,
