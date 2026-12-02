@@ -711,6 +711,30 @@ def _close_delegated(root, sender, now, log_fn, alert_fn):
 
 # --- Retry delivery ---
 
+def _has_older_pending_same_group(root, bot_id, entry):
+    """True nếu còn entry cũ hơn cùng ``group_id`` đang chờ gửi.
+
+    "Cũ hơn" = đứng trước trong queue (thứ tự ghi vào queue; các
+    chunk của 1 nhóm được ghi liên tiếp theo thứ tự, cùng
+    ``created_ts`` nên phải dựa vào vị trí trong queue). Entry cũ
+    đã có dòng "sent" trong send_log thì không chặn (nó đã tới,
+    chỉ chưa kịp dọn khỏi queue). Entry không có ``group_id`` thì
+    không thuộc nhóm chunk nào nên không bị chặn.
+    """
+    group_id = entry.get("group_id")
+    if not group_id:
+        return False
+    for queued in delivery.load_queue(root, bot_id):
+        if queued.get("delivery_id") == entry.get("delivery_id"):
+            return False
+        if queued.get("group_id") != group_id:
+            continue
+        if delivery.was_sent(root, bot_id, queued.get("delivery_id")):
+            continue
+        return True
+    return False
+
+
 def _run_retries(root, bots, sender, now, log_fn):
     """Quét delivery queue, gửi lại mục tới hạn qua Sender."""
     if sender is None:
@@ -720,6 +744,12 @@ def _run_retries(root, bots, sender, now, log_fn):
         for entry in delivery.due_entries(root, bot_id, now=now):
             if delivery.was_sent(root, bot_id, entry["delivery_id"]):
                 delivery.remove_entry(root, bot_id, entry["delivery_id"])
+                continue
+            if _has_older_pending_same_group(root, bot_id, entry):
+                # Giữ thứ tự chunk: chunk cũ hơn cùng nhóm còn chờ
+                # (chưa tới hạn, hoặc vừa thất bại còn lịch retry)
+                # thì chunk này chưa được gửi — gửi trước sẽ lộn
+                # thứ tự/cụt đầu.
                 continue
             outcome = sender.send_queued(entry)
             attempted += 1
@@ -732,7 +762,12 @@ def _run_retries(root, bots, sender, now, log_fn):
                     kind=entry.get("kind", "text"),
                 )
             if outcome.get("status") == "backoff":
-                break  # bot đang backoff: dừng cả bot này chu kỳ này
+                if outcome.get("blocked"):
+                    deferred = dict(entry)
+                    deferred["next_retry_ts"] = now + 300
+                    delivery.update_entry(root, bot_id, deferred)
+                    continue
+                break  # backoff toàn bot (429): dừng bot này chu kỳ này
     return attempted
 
 

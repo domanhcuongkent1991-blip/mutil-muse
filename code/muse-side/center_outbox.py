@@ -48,6 +48,7 @@ theo ``client_key`` (đổi trạng thái/tạo việc) và ``msg_id`` (gửi ti
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import json
 import os
@@ -424,20 +425,64 @@ def report_done(root, account_id, task_id, report_body, note=None,
 
 
 def read_outbox(root):
-    """Đọc outbox: trả về (rows, total_lines, skipped).
+    """Đọc outbox: trả về (rows, total_lines, corrupt).
 
     ``rows`` là list ``(line_no, row)`` với ``line_no`` đếm từ 1 theo
     DÒNG VẬT LÝ trong file (kể cả dòng hỏng) — flush dùng số dòng
     này làm cursor nên phải ổn định.
+
+    (Tin cay 02/12, diem 4) ``corrupt`` la list dong hong tho kem
+    so dong: moi phan tu ``{"line_no": N, "raw": <chuoi tho hoac
+    None>, "reason": "invalid_json"|"not_dict"|"invalid_utf8"}``
+    (dong ``invalid_utf8`` co them ``"raw_b64"`` giu nguyen byte
+    goc). Truoc day phan tu thu ba la so dem ``skipped``; gio
+    ``len(corrupt)`` la so dem do. Noi goi chi bo qua phan tu thu
+    ba (enqueue, brief) khong anh huong. Dong trong khong tinh
+    la hong. File chua byte UTF-8 hong (ghi rach giua ky tu nhieu
+    byte) van doc duoc tung dong: dong doc duoc xu ly binh thuong,
+    dong khong doc duoc vao ``corrupt`` thay vi lam ca file vo hinh.
     """
     path = Path(root) / OUTBOX_FILENAME
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return [], 0, 0
+        data = path.read_bytes()
+    except OSError:
+        return [], 0, []
     rows = []
-    skipped = 0
-    lines = text.splitlines()
+    corrupt = []
+    try:
+        lines = data.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        segments = data.split(b"\n")
+        if data.endswith(b"\n"):
+            segments.pop()
+        total = len(segments)
+        for line_no, segment in enumerate(segments, 1):
+            if segment.endswith(b"\r"):
+                segment = segment[:-1]
+            try:
+                line = segment.decode("utf-8")
+            except UnicodeDecodeError:
+                corrupt.append({
+                    "line_no": line_no,
+                    "raw": None,
+                    "reason": "invalid_utf8",
+                    "raw_b64": base64.b64encode(segment).decode("ascii"),
+                })
+                continue
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                corrupt.append({"line_no": line_no, "raw": line,
+                                "reason": "invalid_json"})
+                continue
+            if not isinstance(row, dict):
+                corrupt.append({"line_no": line_no, "raw": line,
+                                "reason": "not_dict"})
+                continue
+            rows.append((line_no, row))
+        return rows, total, corrupt
     total = len(lines)
     for line_no, line in enumerate(lines, 1):
         if not line.strip():
@@ -445,13 +490,15 @@ def read_outbox(root):
         try:
             row = json.loads(line)
         except ValueError:
-            skipped += 1
+            corrupt.append({"line_no": line_no, "raw": line,
+                            "reason": "invalid_json"})
             continue
         if not isinstance(row, dict):
-            skipped += 1
+            corrupt.append({"line_no": line_no, "raw": line,
+                            "reason": "not_dict"})
             continue
         rows.append((line_no, row))
-    return rows, total, skipped
+    return rows, total, corrupt
 
 
 def _cursor_path(root, account_id):
@@ -628,7 +675,8 @@ def _trim_dead_letter_locked(path):
 
 
 def write_dead_letter(root, account_id, line_no, row, http_status,
-                      reason, hub_error=None, hub_body=None):
+                      reason, hub_error=None, hub_body=None,
+                      raw=None, raw_b64=None):
     """Ghi 1 dong vao file dead-letter chung (FIXL §6.2, Q-FIXL-06).
 
     1 helper duy nhat ghi file ``<root>/center_outbox_dead.jsonl``
@@ -636,6 +684,12 @@ def write_dead_letter(root, account_id, line_no, row, http_status,
     xem). Giu 1 khoa flock tren file ``.lock`` trong suot append +
     cat (G4: duong cat chung khoa voi duong ghi). Khong co bo nho
     dem trong bo nho nen khong can dong bo lai cache sau khi cat.
+
+    (Tin cay 02/12, diem 4) Dong hong khong doc duoc JSON thi
+    ``row`` la None va dong tho goc luu o ``raw`` (chuoi) hoac
+    ``raw_b64`` (byte khong doc duoc UTF-8, ma hoa base64) de
+    con khoi phuc tay; file dead-letter quyen 600 nhu outbox.
+    Raw chi vao file dead-letter, khong bao gio vao log.
     """
     entry = {
         "line_no": line_no,
@@ -650,6 +704,8 @@ def write_dead_letter(root, account_id, line_no, row, http_status,
         "reason": reason,
         "hub_error": hub_error,
         "hub_body": hub_body if isinstance(hub_body, dict) else None,
+        "raw": raw if isinstance(raw, str) else None,
+        "raw_b64": raw_b64 if isinstance(raw_b64, str) else None,
         "dropped_at": now_iso(),
         "account_id": account_id,
     }
@@ -887,11 +943,41 @@ def _post_row(opener, config, row, http_post_fn):
                       FLUSH_TIMEOUT_SECONDS, config.get("account_id"))
 
 
+def _is_transient_flush_error(error):
+    """Loi flush co phai tam thoi (giu dong, dung day) hay khong.
+
+    Tam thoi: mang, 429/5xx, loi ma 401/403 giu dong, cho lui,
+    tin v4 cho receiver moi, thieu cau hinh. Dong da bo (sai
+    schema, TTL, 4xx vinh vien, 403 bo dong) khong tam thoi:
+    flush_many day tiep dong sau thay vi dung ca hang cho.
+    """
+    if not error:
+        return False
+    if error in ("transport", "backoff_wait", "http_429",
+                 "http_400_bad_to_account_v4_retry",
+                 "no_config", "no_receiver_config"):
+        return True
+    if error.startswith("auth_"):
+        return True
+    if error.startswith("http_"):
+        try:
+            status = int(error[len("http_"):])
+        except ValueError:
+            return False
+        return status == 429 or status >= 500
+    return False
+
+
 def flush_many(root, account_id=None, max_lines=3, config=None,
                log_fn=None, alert_fn=None, http_post_fn=None):
     """Day toi da ``max_lines`` dong theo thu tu duoi khoa day
     rieng (giai doan 1 lan nhanh). Dung ngay khi gap loi tam thoi
-    (429/5xx/mang) de khong don hub."""
+    (429/5xx/mang) de khong don hub.
+
+    (Tin cay 02/12, diem 4) Dong da bo (dead-letter xong, con tro
+    da tien) khong lam dung hang cho: day tiep dong sau trong
+    cung luot. Chi loi tam thoi moi dung.
+    """
     import fcntl as _fcntl
     lock_path = Path(root) / "center_outbox_flush.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -904,7 +990,10 @@ def flush_many(root, account_id=None, max_lines=3, config=None,
                           http_post_fn=http_post_fn)
             for key in total:
                 total[key] += int(stats.get(key) or 0)
-            if stats.get("error") or not stats.get("pending"):
+            if stats.get("retryable") \
+                    or _is_transient_flush_error(stats.get("error")):
+                break
+            if not stats.get("pending"):
                 break
             if stats.get("sent", 0) == 0 and stats.get("dropped", 0) == 0:
                 break
@@ -948,6 +1037,10 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
     (Fix gộp 21/11, §4.2 mục 7 — N-S1): dòng có trường ``alert``
     mà ``created_at`` quá 30 phút chưa đẩy được thì BỎ (tiến cursor,
     đếm vào ``dropped``) — CHỈ dòng alert, không chạm tin thường.
+    (Tin cay 02/12, diem 4): dong hong khong doc duoc JSON dung
+    truoc dong hop le dau tien vao dead-letter dang tho + canh bao
+    truoc khi con tro nhay qua; loi tam thoi danh dau
+    ``retryable`` de flush_many dung, dong da bo thi day tiep.
     """
     log_fn = log_fn or _default_log
     alert_fn = alert_fn or _default_alert
@@ -967,7 +1060,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
     stats = {
         "account_id": account_id, "sent": 0, "duplicates": 0,
         "dropped": 0, "cursor_before": 0, "cursor_after": 0,
-        "error": None,
+        "error": None, "retryable": False,
     }
     if not config.get("receiver_endpoint") or not config.get("push_secret"):
         log_fn("center_outbox account=%s: thieu receiver_endpoint hoac "
@@ -978,11 +1071,39 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
     cursor = load_cursor(cursor_file)
     stats["cursor_before"] = cursor["line"]
     stats["cursor_after"] = cursor["line"]
-    rows, total, skipped = read_outbox(root)
-    if skipped:
-        log_fn("center_outbox account=%s: bo %d dong outbox hong"
-               % (account_id, skipped))
+    rows, total, corrupt = read_outbox(root)
     pending = [(n, r) for (n, r) in rows if n > cursor["line"]]
+    # (Tin cay 02/12, diem 4) Dong hong dung truoc dong hop le dau
+    # tien (hoac moi dong hong khi khong con dong hop le) phai vao
+    # dead-letter dang tho + canh bao TRUOC khi con tro nhay qua.
+    # Dong hong sau dong hop le dau tien de luot sau xu ly, con tro
+    # dung o dong hop le nen chua nhay qua chung.
+    first_pending_line = pending[0][0] if pending else None
+    for entry in corrupt:
+        corrupt_line = entry["line_no"]
+        if corrupt_line <= cursor["line"]:
+            continue
+        if first_pending_line is not None \
+                and corrupt_line > first_pending_line:
+            break
+        write_dead_letter(root, account_id, corrupt_line, None, None,
+                          entry["reason"], raw=entry.get("raw"),
+                          raw_b64=entry.get("raw_b64"))
+        log_fn("center_outbox account=%s: canh bao dong outbox hong "
+               "%d (%s), da ghi dead-letter dang tho"
+               % (account_id, corrupt_line, entry["reason"]))
+        save_cursor(cursor_file, corrupt_line)
+        cursor["line"] = corrupt_line
+        stats["cursor_after"] = corrupt_line
+        stats["dropped"] += 1
+        try:
+            alert_fn("center_outbox_corrupt_line", account_id,
+                     {"line_no": corrupt_line,
+                      "reason": entry["reason"]})
+        except Exception as exc:  # noqa: BLE001 - alert khong chan day tin
+            log_fn("center_outbox account=%s: alert dong hong %d loi "
+                   "(%s: %s)" % (account_id, corrupt_line,
+                                 type(exc).__name__, exc))
     if not pending:
         if total > cursor["line"]:
             save_cursor(cursor_file, total)
@@ -1009,7 +1130,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                           "invalid_schema")
         save_cursor(cursor_file, line_no)
         stats["cursor_after"] = line_no
-        stats["dropped"] = 1
+        stats["dropped"] += 1
         stats["error"] = "invalid_schema"
         return stats
     # (Fix gộp 21/11, §4.2 mục 7 — N-S1) TTL dòng alert: dòng alert
@@ -1030,7 +1151,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                               "alert_ttl_expired")
             save_cursor(cursor_file, line_no)
             stats["cursor_after"] = line_no
-            stats["dropped"] = 1
+            stats["dropped"] += 1
             stats["error"] = "alert_ttl_expired"
             return stats
     # (Goi giam tac 28/11) Dang trong thoi gian cho lui sau
@@ -1040,6 +1161,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         log_fn("center_outbox account=%s: cho lui %.0f giay sau "
                "429/5xx" % (account_id, wait))
         stats["error"] = "backoff_wait"
+        stats["retryable"] = True
         return stats
     try:
         opener = fetcher.build_opener(
@@ -1047,6 +1169,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
             log_fn)
     except RuntimeError as exc:
         stats["error"] = str(exc)
+        stats["retryable"] = True
         log_fn("center_outbox account=%s: %s" % (account_id, exc))
         return stats
     status, body, error = _post_row(opener, config, row, http_post_fn)
@@ -1055,6 +1178,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         log_fn("center_outbox account=%s: transport loi (%s), thu lai "
                "chu ky sau" % (account_id, error))
         stats["error"] = "transport"
+        stats["retryable"] = True
         return stats
     if status in (401, 403):
         if status == 403 and isinstance(body, dict) \
@@ -1064,6 +1188,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
             _note_auth_failure(root, account_id, log_fn, alert_fn,
                                status=403, body=body, count=False)
             stats["error"] = "auth_403"
+            stats["retryable"] = True
             return stats
         if status == 403 and row.get("kind") == "status" \
                 and isinstance(body, dict) \
@@ -1084,7 +1209,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                    short_id(row.get("task_id"))))
             save_cursor(cursor_file, line_no)
             stats["cursor_after"] = line_no
-            stats["dropped"] = 1
+            stats["dropped"] += 1
             stats["error"] = "transition_forbidden"
             _reset_backoff(root, account_id)
             _record_transition_drop(root, account_id,
@@ -1111,7 +1236,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                    short_id(row.get("task_id"))))
             save_cursor(cursor_file, line_no)
             stats["cursor_after"] = line_no
-            stats["dropped"] = 1
+            stats["dropped"] += 1
             stats["error"] = reason
             _reset_backoff(root, account_id)
             return stats
@@ -1135,19 +1260,21 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                    short_id(row.get("task_id"))))
             save_cursor(cursor_file, line_no)
             stats["cursor_after"] = line_no
-            stats["dropped"] = 1
+            stats["dropped"] += 1
             stats["error"] = "not_assignee"
             _reset_backoff(root, account_id)
             return stats
         _note_auth_failure(root, account_id, log_fn, alert_fn,
                            status=status, body=body)
         stats["error"] = "auth_%d" % status
+        stats["retryable"] = True
         return stats
     if status == 429 or status >= 500:
         _note_backoff(root, account_id)
         log_fn("center_outbox account=%s: hub status=%s, thu lai chu ky "
                "sau" % (account_id, status))
         stats["error"] = "http_%d" % status
+        stats["retryable"] = True
         return stats
     if status == 400 and isinstance(body, dict) \
             and body.get("error") == "bad_to_account" \
@@ -1165,6 +1292,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                "receiver tra 400 bad_to_account), thu lai chu ky "
                "sau" % (account_id, line_no))
         stats["error"] = "http_400_bad_to_account_v4_retry"
+        stats["retryable"] = True
         return stats
     if status != 200 or not isinstance(body, dict):
         # 400/404/409 (và mọi 4xx khác): lỗi vĩnh viễn theo thao tác
@@ -1181,7 +1309,7 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
                           short_id(row.get("task_id"))))
         save_cursor(cursor_file, line_no)
         stats["cursor_after"] = line_no
-        stats["dropped"] = 1
+        stats["dropped"] += 1
         stats["error"] = "http_%d" % status
         _reset_backoff(root, account_id)
         return stats

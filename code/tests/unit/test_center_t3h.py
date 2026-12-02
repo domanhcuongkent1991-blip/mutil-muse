@@ -217,12 +217,16 @@ class ChatPlanTest(unittest.TestCase):
             (3, _msg_record(room="dm:%s" % ME, sender="owner")),
         ])
         plan = self._plan(root)
-        self.assertEqual(plan, {"account_id": ME, "room": "dm:%s" % ME,
-                                "seqs": [3], "kind": "center_chat",
-                                "holder": "center_dispatcher:%d"
-                                % int(self.now),
-                                "wake_id": "w-chat-dm-%s-%d"
-                                % (ME, int(self.now))})
+        self.assertEqual(plan["account_id"], ME)
+        self.assertEqual(plan["room"], "dm:%s" % ME)
+        self.assertEqual(plan["seqs"], [3])
+        self.assertEqual(plan["kind"], "center_chat")
+        self.assertEqual(plan["holder"],
+                         "center_dispatcher:%d" % int(self.now))
+        # wake_id mang hau to duy nhat (ms + pid + ngau nhien) sau
+        # moc giay, khong con bang dung "w-chat-...-<giay>".
+        self.assertTrue(plan["wake_id"].startswith(
+            "w-chat-dm-%s-%d-" % (ME, int(self.now * 1000))))
 
     def test_oldest_room_first(self):
         root = _muse_root(Path(self.tmp.name) / "muse", messages=[
