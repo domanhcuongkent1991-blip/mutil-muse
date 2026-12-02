@@ -258,11 +258,16 @@ def compute_discussion_rounds(messages):
         key, value = found
         parsed = parse_discussion_key(key)
         if value.get("state") == ROUND_STATE_CLOSED \
-                and parsed is not None and parsed[1] == sender \
-                and len(to_accounts) >= 2:
+                and parsed is not None and parsed[1] == sender:
             # Sua 28/11: nguoi mo vong gui tin moi sau khi vong
             # dong thi mo vong moi (luot 1) — de tai moi cua
             # truong nhom khong bi vong cu chan.
+            # Sua 02/12: bo dieu kien >=2 nguoi nhan — tin hoi
+            # truc tiep 1-1 ghi ro nguoi nhan cua nguoi mo vong
+            # sau khi vong dong cung mo vong moi (luot 1) va duoc
+            # danh thuc; gioi han luot chi chan thao luan keo dai,
+            # khong chan cau hoi truc tiep moi. Tin cua nguoi
+            # khong mo vong sau khi dong van bi chan nhu cu.
             value["count"] = 1
             value["state"] = ROUND_STATE_OPEN
             value["opened_seq"] = seq

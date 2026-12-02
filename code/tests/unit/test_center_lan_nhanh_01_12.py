@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "muse-side"))
 sys.path.insert(0, str(Path.home() / "workspace/multibot-runtime/ops"))
 
 import center_claims  # noqa: E402
+import center_discussion  # noqa: E402
 import center_dispatcher  # noqa: E402
 import center_fetcher  # noqa: E402
 import center_outbox  # noqa: E402
@@ -217,6 +218,67 @@ class LanNhanhStage1Test(unittest.TestCase):
         self.assertIsNotNone(plan)
         self.assertEqual(plan["seqs"], [2])
 
+    def _write_chat_state(self, marker=0, handled=None):
+        state_dir = self.root / "center_chat_state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        entry = {"replied_up_to_seq": marker}
+        if handled is not None:
+            entry["handled_seqs"] = handled
+        (state_dir / (ACC + ".json")).write_text(json.dumps(
+            {"account_id": ACC, "rooms": {"chung": entry}}),
+            encoding="utf-8")
+
+    def test_stale_reserved_claim_seqs_do_not_rewake(self):
+        # muse-1992-a: claim cu mang [10, 11, 12] nhung moc da qua
+        # 11 va 12 da handled -> brief se rong, planner khong duoc
+        # phat wake lai va phai go claim cu.
+        self._write_chung_messages([10, 11, 12])
+        self._write_chat_state(marker=11, handled=[12])
+        self.assertTrue(center_claims.claim_room(
+            self.root, ACC, "chung", "center_dispatcher:1",
+            now=1000.0, wake_id="w-old", seqs=[10, 11, 12]))
+        self.assertTrue(center_claims.mark_wake_emitted(
+            self.root, ACC, center_claims.chat_room_key("chung"),
+            wake_id="w-old", now=1001.0))
+        plan = center_dispatcher.plan_chat_for_account(
+            str(self.root), ACC, now=2000.0)
+        self.assertIsNone(plan)
+        self.assertIsNone(center_claims.holder_of(
+            self.root, ACC, center_claims.chat_room_key("chung")))
+
+    def test_running_claim_released_when_no_room_eligible(self):
+        # Worker ack xong, brief rong vi moc da qua seq, worker ket
+        # thuc im lang: chu ky sau planner phai go claim du khong
+        # con phong nao du dieu kien wake.
+        self._write_chung_messages([10])
+        self._write_chat_state(marker=10)
+        self.assertTrue(center_claims.claim_room(
+            self.root, ACC, "chung", "center_dispatcher:1",
+            now=1000.0, wake_id="w-old", seqs=[10]))
+        self.assertTrue(center_claims.ack_start(
+            self.root, ACC, center_claims.chat_room_key("chung"),
+            wake_id="w-old", now=1001.0))
+        plan = center_dispatcher.plan_chat_for_account(
+            str(self.root), ACC, now=1010.0)
+        self.assertIsNone(plan)
+        self.assertIsNone(center_claims.holder_of(
+            self.root, ACC, center_claims.chat_room_key("chung")))
+
+    def test_reserved_claim_with_stale_snapshot_replanned_fresh(self):
+        self._write_chung_messages([10, 11, 12])
+        self._write_chat_state(marker=11)
+        self.assertTrue(center_claims.claim_room(
+            self.root, ACC, "chung", "center_dispatcher:1",
+            now=1000.0, wake_id="w-old", seqs=[10, 11, 12]))
+        self.assertTrue(center_claims.mark_wake_emitted(
+            self.root, ACC, center_claims.chat_room_key("chung"),
+            wake_id="w-old", now=1001.0))
+        plan = center_dispatcher.plan_chat_for_account(
+            str(self.root), ACC, now=2000.0)
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan["seqs"], [12])
+        self.assertNotEqual(plan["wake_id"], "w-old")
+
     def test_reserved_claim_with_wake_emitted_waits_for_ack(self):
         self._write_chung_messages([1])
         self.assertTrue(center_claims.claim_room(
@@ -257,6 +319,57 @@ class LanNhanhStage1Test(unittest.TestCase):
                 lambda *a: None)
         self.assertEqual(attempted, 2)
         self.assertEqual(updated[0]["next_retry_ts"], 1300.0)
+
+
+class DirectQuestionAfterRoundClosedTest(unittest.TestCase):
+    """02/12: vong 1-1 dong 5/5 khong chan tin hoi truc tiep moi."""
+
+    def _hoi(self, seq, sender, to):
+        return {"seq": seq, "record": {
+            "kind": "hoi", "from_account": sender,
+            "to_account": [to], "room": "chung", "body": "hoi"}}
+
+    def _closed_round_messages(self):
+        # 5 luot xen ke: opener muse-chinh <-> muse-1996 -> dong.
+        msgs = []
+        seq = 1
+        for i in range(5):
+            sender, to = (("muse-chinh", "muse-1996") if i % 2 == 0
+                          else ("muse-1996", "muse-chinh"))
+            msgs.append(self._hoi(seq, sender, to))
+            seq += 1
+        return msgs, seq
+
+    def test_direct_question_after_closed_round_wakes(self):
+        msgs, seq = self._closed_round_messages()
+        rounds = center_discussion.compute_discussion_rounds(msgs)
+        self.assertTrue(center_discussion.is_round_closed_for_message(
+            rounds, "chung", "muse-chinh", ["muse-1996"]))
+        probe = self._hoi(seq, "muse-chinh", "muse-1996")
+        rounds = center_discussion.compute_discussion_rounds(
+            msgs + [probe])
+        self.assertFalse(center_discussion.is_round_closed_for_message(
+            rounds, "chung", "muse-chinh", ["muse-1996"]))
+        ctx = {"replied_up_to_seq": seq - 1, "handled_seqs": set(),
+               "source_msg_ids": set(), "discussion_rounds": rounds,
+               "participating": True, "discussion_enabled": True}
+        failed = center_dispatcher.check_chat_wake(
+            probe["record"], seq, "muse-1996", ctx)
+        self.assertNotIn("W7", failed)
+
+    def test_non_opener_message_after_closed_round_still_blocked(self):
+        msgs, seq = self._closed_round_messages()
+        cont = self._hoi(seq, "muse-1996", "muse-chinh")
+        rounds = center_discussion.compute_discussion_rounds(
+            msgs + [cont])
+        self.assertTrue(center_discussion.is_round_closed_for_message(
+            rounds, "chung", "muse-1996", ["muse-chinh"]))
+        ctx = {"replied_up_to_seq": seq - 1, "handled_seqs": set(),
+               "source_msg_ids": set(), "discussion_rounds": rounds,
+               "participating": True, "discussion_enabled": True}
+        failed = center_dispatcher.check_chat_wake(
+            cont["record"], seq, "muse-chinh", ctx)
+        self.assertIn("W7", failed)
 
 
 if __name__ == "__main__":

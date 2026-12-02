@@ -721,9 +721,13 @@ class Sender:
             outcomes.append(outcome)
             if outcome["status"] == "sent":
                 message_ids.append(outcome.get("message_id"))
-            elif outcome["status"] == "backoff":
-                # Dừng cả nhóm chunk khi gặp backoff: các chunk còn
-                # lại chờ chu kỳ retry sau (giữ thứ tự chunk).
+            elif outcome["status"] != "already_sent":
+                # Dừng cả nhóm chunk khi 1 chunk không gửi được
+                # (retry/dead/backoff/locked): gửi tiếp chunk sau sẽ
+                # lộn thứ tự hoặc cụt đầu. Chunk còn lại ở trong
+                # queue chờ retry-runner của dispatcher (nó giữ thứ
+                # tự theo group_id). already_sent nghĩa là chunk đã
+                # tới từ lần thử trước nên nhóm được đi tiếp.
                 break
         statuses = [o["status"] for o in outcomes]
         if statuses and all(s == "sent" for s in statuses) and len(outcomes) == len(entries):

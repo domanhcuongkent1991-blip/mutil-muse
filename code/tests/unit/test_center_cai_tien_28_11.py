@@ -150,24 +150,26 @@ class TestDispatcherSweep(unittest.TestCase):
             now=now)
 
     def test_reserved_no_ack_frees_cap_for_third_task(self):
-        # (Sua 28/11) 1 viec giu cho khong ack: re-wake cung wake_id
-        # moi chu ky; sau 3 wake da phat trong 900s thi sweep giai
-        # phong (viec chu nhan mien tam lui) va viec sau duoc wake.
+        # (Sua 02/12) 1 viec giu cho khong ack: re-wake chi den han
+        # sau ACK_WAIT_SECONDS (khong phat wake moi chu ky nhu su
+        # co t-e98484568257); viec sau van duoc wake trong luc cho.
         for index, task_id in enumerate(
                 ("t-000000000001", "t-000000000002", "t-000000000003")):
             self._write_task(task_id, T0 + index)
         woken = []
         self._cycle(T0 + 10, woken)   # giu cho viec 1 + phat wake 1
-        self._cycle(T0 + 20, woken)   # re-wake viec 1 (wake 2)
-        self._cycle(T0 + 30, woken)   # re-wake viec 1 (wake 3)
-        self.assertEqual(woken, ["t-000000000001"] * 3)
+        self._cycle(T0 + 20, woken)   # trong han cho ack: khong re-wake
+        self._cycle(T0 + 30, woken)   # trong han cho ack: khong re-wake
+        self.assertEqual(woken.count("t-000000000001"), 1)
         later = T0 + center_claims.ACK_WAIT_SECONDS + 30
         summary = self._cycle(later, woken)
-        self.assertEqual(summary["reserved_swept"], 1)
         self.assertFalse(summary["cap_blocked"])
-        for _step in range(8):
+        for _step in range(12):
             self._cycle(later + 10 + _step * 100, woken)
         self.assertIn("t-000000000003", woken)
+        # Nhip gian: viec 1 khong bi wake qua 1 lan moi ACK_WAIT
+        # (cua so test dai ~1540 giay nen toi da 6 lan).
+        self.assertLessEqual(woken.count("t-000000000001"), 6)
 
     def test_three_no_ack_defers_task(self):
         # Viec khong phai chu nhan: du 3 wake da phat khong ack thi
@@ -182,7 +184,9 @@ class TestDispatcherSweep(unittest.TestCase):
         woken = []
         now = T0 + 10
         summary = {}
-        for _round in range(10):
+        # (Sua 02/12) Re-wake gian theo ACK_WAIT_SECONDS nen can
+        # nhieu vong hon de du 3 wake khong ack.
+        for _round in range(30):
             summary = self._cycle(now, woken)
             if "t-000000000001" in summary.get("deferred_tasks", []):
                 break
@@ -190,6 +194,31 @@ class TestDispatcherSweep(unittest.TestCase):
         self.assertIn("t-000000000001", summary["deferred_tasks"])
         self._cycle(now + 70, woken)
         self.assertIn("t-000000000002", woken)
+
+    def test_owner_task_no_ack_fires_alert(self):
+        # (Sua 02/12) Viec chu nhan/truong nhom mien tam lui nhung
+        # du 3 wake khong ack thi phai phat canh bao wake_no_ack de
+        # lo lan worker chet (su co t-e98484568257).
+        self._write_task("t-000000000001", T0)
+        alerts = []
+        original = center_dispatcher._fire_alert
+        center_dispatcher._fire_alert = (
+            lambda *a, **k: alerts.append((a, k)) or True)
+        self.addCleanup(
+            setattr, center_dispatcher, "_fire_alert", original)
+        woken = []
+        now = T0 + 10
+        wake_alerts = []
+        for _round in range(40):
+            self._cycle(now, woken)
+            wake_alerts = [
+                (a, k) for a, k in alerts if a[2] == "wake_no_ack"]
+            if wake_alerts:
+                break
+            now += 70
+        self.assertTrue(wake_alerts)
+        args, _kwargs = wake_alerts[0]
+        self.assertIn("t-000000000001", args[3])
 
 
 class TestHealthCheck(unittest.TestCase):

@@ -392,6 +392,12 @@ class TestGcE05DueChange(SettingsUiFixture):
     def _task(self, task_id):
         return self.store.get_task(task_id)
 
+    def _future_due(self, days=7):
+        # Moc han tuong lai tinh tuong doi theo thoi diem chay
+        # (khong ghim ngay cung de test khong het han theo thoi gian).
+        tz = timezone(timedelta(hours=7))
+        return datetime.now(tz) + timedelta(days=days)
+
     def test_change_due_via_api_route(self):
         task = self._make_task()
         task_id = task["task_id"]
@@ -399,17 +405,18 @@ class TestGcE05DueChange(SettingsUiFixture):
         html = self.get("/center/tasks/%s" % task_id,
                         session_cookie).body.decode()
         self.assertIn("Đổi hạn", html)
+        new_due = self._future_due().strftime("%Y-%m-%dT%H:%M")
         resp = self.post("/api/tasks/%s/due" % task_id, session_cookie,
-                         csrf, {"due_at": "2026-11-30T10:00"})
+                         csrf, {"due_at": new_due})
         self.assertEqual(resp.status, 302, resp.body[:300])
         updated = self._task(task_id)
-        self.assertTrue(updated["due_at"].startswith("2026-11-30T10:00"))
+        self.assertTrue(updated["due_at"].startswith(new_due))
         actions = [entry.get("action") for entry in updated["history"]]
         self.assertIn("doi-han", actions)
         entry = [e for e in updated["history"]
                  if e.get("action") == "doi-han"][0]
         self.assertEqual(entry["old_due_at"], "2026-11-28T10:00:00+07:00")
-        self.assertTrue(entry["new_due_at"].startswith("2026-11-30T10:00"))
+        self.assertTrue(entry["new_due_at"].startswith(new_due))
         self.assertEqual(entry["by"], "owner")
         audits = [a for a in self.audit_entries()
                   if a["action"] == "center_task_due_changed"]
@@ -431,7 +438,8 @@ class TestGcE05DueChange(SettingsUiFixture):
                         session_cookie).body.decode()
         self.assertIn("Quá hạn", html)
         resp = self.post("/api/tasks/%s/due" % task_id, session_cookie,
-                         csrf, {"due_at": "2026-11-30T10:00"})
+                         csrf, {"due_at": self._future_due().strftime(
+                             "%Y-%m-%dT%H:%M")})
         self.assertEqual(resp.status, 302)
         html = self.get("/center/tasks/%s" % task_id,
                         session_cookie).body.decode()
@@ -468,7 +476,7 @@ class TestGcE05DueChange(SettingsUiFixture):
         task = self._make_task()
         with self.assertRaises(center_store.CenterError) as ctx:
             self.store.set_task_due(task["task_id"],
-                                    "2026-11-30T10:00:00+07:00")
+                                    self._future_due().isoformat())
         self.assertEqual(ctx.exception.http_status, 400)
         self.assertEqual(ctx.exception.error, "due_already_set")
 

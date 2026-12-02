@@ -113,14 +113,33 @@ def atomic_write_json(path, obj, mode=0o600):
 
 
 def append_jsonl(path, obj, mode=0o600):
-    """Append 1 dòng JSON vào file .jsonl + flush + fsync (R4)."""
+    """Append 1 dòng JSON vào file .jsonl + fsync (R4).
+
+    (Tin cay 02/12, diem 1) Neu lan ghi truoc bi giet giua chung
+    de lai manh cuoi file khong co "\\n" thi ghi them "\\n"
+    truoc de co lap manh rach thanh 1 dong hong rieng; dong moi
+    khong bi noi vao manh thanh dong hong chung va mat lang le.
+    Kiem byte cuoi + ghi trong cung 1 fd O_APPEND: 2 tien trinh
+    cung sua duoi rach thi toi da thua 1 dong trong, khong bao
+    gio tron 2 dong JSON vao nhau.
+    """
     path = Path(path)
     ensure_dir(path.parent)
     existed = path.exists()
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(obj, ensure_ascii=False) + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    payload = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, mode)
+    try:
+        size = os.fstat(fd).st_size
+        prefix = b""
+        if size > 0 and os.pread(fd, 1, size - 1) != b"\n":
+            prefix = b"\n"
+        data = prefix + payload
+        while data:
+            written = os.write(fd, data)
+            data = data[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     if not existed:
         try:
             os.chmod(path, mode)

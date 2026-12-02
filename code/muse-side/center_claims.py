@@ -14,10 +14,12 @@ Khác claims bot:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import muse_common  # noqa: F401  (đưa repo root lên sys.path)
@@ -63,6 +65,30 @@ def heartbeat_path(root, account_id, task_id):
         "%s.heartbeat" % _claim_filename(account_id, task_id))
 
 
+def _claim_lock_path(root, account_id, task_id):
+    return claims_dir(root) / (
+        "%s.lock" % _claim_filename(account_id, task_id))
+
+
+@contextmanager
+def _claim_lock(root, account_id, task_id):
+    """Khoa flock rieng cho 1 file claim.
+
+    Ham cong khai sua claim giu khoa nay trong suot chu trinh
+    doc-sua-ghi; ham noi bo hau to ``_locked`` gia dinh khoa da
+    duoc giu va khong khoa lai (tranh treo do flock long nhau)."""
+    lock_path = _claim_lock_path(root, account_id, task_id)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def _file_age_seconds(path, now):
     try:
         return now - os.path.getmtime(path)
@@ -70,8 +96,11 @@ def _file_age_seconds(path, now):
         return None
 
 
-def _write_claim_info(root, account_id, task_id, info, now=None):
-    """Ghi lai file claim bang tmp+rename (600 + fsync)."""
+def _write_claim_info_locked(root, account_id, task_id, info, now=None):
+    """Ghi lai file claim bang tmp+rename (600 + fsync).
+
+    Gia dinh khoa claim da duoc giu; file tam mang pid de cac tien
+    trinh khac nhau khong dung chung mot ten tam."""
     now = now_epoch() if now is None else now
     cpath = claim_path(root, account_id, task_id)
     tmp_path = cpath.with_suffix(".json.tmp-%d" % os.getpid())
@@ -217,33 +246,37 @@ def claim(root, account_id, task_id, holder, now=None, wake_id=None,
         _payload = json.loads(payload.decode("utf-8"))
         _payload.update(extra)
         payload = json.dumps(_payload, ensure_ascii=False).encode("utf-8")
-    for _attempt in range(2):
-        try:
-            fd = os.open(cpath, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            if is_expired(root, account_id, task_id, now=now):
-                _remove_claim_files(root, account_id, task_id)
-                continue
-            return False
-        try:
-            os.write(fd, payload)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        try:
-            os.utime(cpath, (now, now))
-        except OSError:
-            pass
-        return True
+    # Khoa bao tron kiem tra het han -> xoa claim cu -> tao O_EXCL:
+    # khong co khoa thi hai luot cung thay claim het han co the xoa
+    # claim vua tiep quan cua nhau va cung bao thang.
+    with _claim_lock(root, account_id, task_id):
+        for _attempt in range(2):
+            try:
+                fd = os.open(cpath, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                if is_expired(root, account_id, task_id, now=now):
+                    _remove_claim_files_locked(root, account_id, task_id)
+                    continue
+                return False
+            try:
+                os.write(fd, payload)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            try:
+                os.utime(cpath, (now, now))
+            except OSError:
+                pass
+            return True
     return False
 
 
-def _remove_claim_files(root, account_id, task_id):
+def _remove_claim_files_locked(root, account_id, task_id):
     # (Fix gộp 21/11, §4.2 mục 5 — audit log) Mọi lần xóa file claim
     # đều ghi 1 dòng ra stderr: holder + task + thời điểm + pid gọi
     # — để lần sau truy vết được tác nhân gỡ sớm (§2.2: 3 lần gỡ
     # sớm hơn lease chưa kiểm chứng được). Bao cả đường hook release
-    # (release-task/release-room CLI đều đi qua release() dưới đây)
+    # (release-task/release-room CLI đều đi qua _release_locked())
     # và ca tiếp quản khi hết hạn (claim() gọi hàm này khi takeover).
     # Chỉ ghi khi thật sự có file claim (xóa file heartbeat lẻ kèm
     # theo không ghi dòng riêng).
@@ -280,6 +313,12 @@ def ack_start(root, account_id, task_id, wake_id=None, now=None):
     claim co wake_id); lech -> False, worker phai dung ngoai (luot
     cu da het han/bi thay). Claim cu khong co wake_id thi ack duoc
     ma khong can wake_id. Tra ve True khi ack thanh cong."""
+    with _claim_lock(root, account_id, task_id):
+        return _ack_start_locked(root, account_id, task_id,
+                                 wake_id=wake_id, now=now)
+
+
+def _ack_start_locked(root, account_id, task_id, wake_id=None, now=None):
     now = now_epoch() if now is None else now
     info = holder_of(root, account_id, task_id)
     if info is None:
@@ -288,38 +327,19 @@ def ack_start(root, account_id, task_id, wake_id=None, now=None):
     if current_wake is not None and wake_id != current_wake:
         return False
     if info.get("phase") == PHASE_RUNNING:
-        return heartbeat(root, account_id, task_id, now=now,
-                         wake_id=current_wake)
+        return _heartbeat_locked(root, account_id, task_id, now=now,
+                                 wake_id=current_wake)
     info = dict(info)
     info["phase"] = PHASE_RUNNING
     info["acked_at"] = now
     info["progress"] = "acked"
     info["progress_at"] = now
     info["classification"] = "started"
-    cpath = claim_path(root, account_id, task_id)
-    tmp_path = cpath.with_suffix(".json.ack-tmp")
-    try:
-        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                     0o600)
-        try:
-            os.write(fd, json.dumps(
-                info, ensure_ascii=False).encode("utf-8"))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.replace(tmp_path, cpath)
-        try:
-            os.utime(cpath, (now, now))
-        except OSError:
-            pass
-    except OSError:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+    if not _write_claim_info_locked(root, account_id, task_id, info,
+                                    now=now):
         return False
-    ok = heartbeat(root, account_id, task_id, now=now,
-                   wake_id=current_wake)
+    ok = _heartbeat_locked(root, account_id, task_id, now=now,
+                           wake_id=current_wake)
     if ok:
         # (Dot 1, 28/11) Moc ack de do do tre danh thuc -> bat dau.
         try:
@@ -337,6 +357,13 @@ def ack_start(root, account_id, task_id, wake_id=None, now=None):
 def mark_wake_emitted(root, account_id, task_id, wake_id=None,
                       now=None):
     """Hook ghi moc wake da phat that cho claim reserved cung wake_id."""
+    with _claim_lock(root, account_id, task_id):
+        return _mark_wake_emitted_locked(root, account_id, task_id,
+                                         wake_id=wake_id, now=now)
+
+
+def _mark_wake_emitted_locked(root, account_id, task_id, wake_id=None,
+                              now=None):
     now = now_epoch() if now is None else now
     info = holder_of(root, account_id, task_id)
     if info is None:
@@ -353,12 +380,20 @@ def mark_wake_emitted(root, account_id, task_id, wake_id=None,
     info["wake_emitted_at"] = now
     info.setdefault("planned_at", info.get("claimed_at"))
     info["classification"] = "no_session"
-    return _write_claim_info(root, account_id, task_id, info, now=now)
+    return _write_claim_info_locked(root, account_id, task_id, info,
+                                    now=now)
 
 
 def mark_blocked(root, account_id, task_id, reason, wake_id=None,
                  now=None):
     """Danh dau worker da bat dau nhung bi chan (started_blocked)."""
+    with _claim_lock(root, account_id, task_id):
+        return _mark_blocked_locked(root, account_id, task_id, reason,
+                                    wake_id=wake_id, now=now)
+
+
+def _mark_blocked_locked(root, account_id, task_id, reason, wake_id=None,
+                         now=None):
     now = now_epoch() if now is None else now
     info = holder_of(root, account_id, task_id)
     if info is None:
@@ -372,7 +407,8 @@ def mark_blocked(root, account_id, task_id, reason, wake_id=None,
     info["progress_at"] = now
     info["blocked_reason"] = str(reason)[:200]
     info["blocked_at"] = now
-    return _write_claim_info(root, account_id, task_id, info, now=now)
+    return _write_claim_info_locked(root, account_id, task_id, info,
+                                    now=now)
 
 
 def heartbeat(root, account_id, task_id, now=None, wake_id=None,
@@ -382,6 +418,13 @@ def heartbeat(root, account_id, task_id, now=None, wake_id=None,
 
     ``wake_id`` (neu truyen) phai khop wake_id cua claim; lech ->
     False (worker cua luot cu khong gia han duoc claim luot moi)."""
+    with _claim_lock(root, account_id, task_id):
+        return _heartbeat_locked(root, account_id, task_id, now=now,
+                                 wake_id=wake_id, progress=progress)
+
+
+def _heartbeat_locked(root, account_id, task_id, now=None, wake_id=None,
+                      progress=None):
     now = now_epoch() if now is None else now
     if not claim_path(root, account_id, task_id).exists():
         return False
@@ -396,7 +439,8 @@ def heartbeat(root, account_id, task_id, now=None, wake_id=None,
         if updated.get("progress") != progress:
             updated["progress"] = str(progress)[:120]
             updated["progress_at"] = now
-            _write_claim_info(root, account_id, task_id, updated, now=now)
+            _write_claim_info_locked(root, account_id, task_id, updated,
+                                     now=now)
     hpath = heartbeat_path(root, account_id, task_id)
     try:
         fd = os.open(hpath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -422,13 +466,19 @@ def release(root, account_id, task_id, wake_id=None):
     ghi 1 dòng audit ra stderr (holder + task + thời điểm + pid).
     (Dot 1, 28/11) Claim co wake_id thi chi luot dung wake_id moi
     bo giu duoc; worker cu khong xoa duoc claim cua luot moi."""
+    with _claim_lock(root, account_id, task_id):
+        return _release_locked(root, account_id, task_id,
+                               wake_id=wake_id)
+
+
+def _release_locked(root, account_id, task_id, wake_id=None):
     info = holder_of(root, account_id, task_id)
     if wake_id is not None and info is not None \
             and info.get("wake_id") is not None \
             and wake_id != info.get("wake_id"):
         return False
     existed = claim_path(root, account_id, task_id).exists()
-    _remove_claim_files(root, account_id, task_id)
+    _remove_claim_files_locked(root, account_id, task_id)
     return existed
 
 
@@ -501,7 +551,9 @@ def list_claims(root, account_id=None, now=None):
                 "heartbeat_age": hb_age,
                 "phase": phase,
                 "wake_id": info.get("wake_id"),
+                "claimed_at": info.get("claimed_at"),
                 "planned_at": info.get("planned_at"),
+                "reserved_age": reserved_age,
                 "wake_emitted_at": info.get("wake_emitted_at"),
                 "wake_attempts": info.get("wake_attempts") or [],
                 "acked_at": info.get("acked_at"),
@@ -526,22 +578,31 @@ def _counts_toward_cap(info):
     if info.get("expired"):
         return False
     if info.get("phase") == PHASE_RESERVED:
-        age = info.get("claim_age")
-        if isinstance(age, (int, float)) and age > RESERVED_CAP_GRACE_SECONDS:
+        # Tuoi reserved tinh tu planned_at (list_claims da tinh
+        # reserved_age), khong tinh tu mtime: mark_wake_emitted
+        # ghi lai file claim nen mtime moi hon planned_at va tung
+        # lam claim reserved cu van chiem suat cap qua 90 giay.
+        age = info.get("reserved_age")
+        if not isinstance(age, (int, float)) or isinstance(age, bool):
+            age = info.get("claim_age")
+        if isinstance(age, (int, float)) \
+                and age > RESERVED_CAP_GRACE_SECONDS:
             return False
     return True
 
 
-def count_running(root, account_id, now=None):
+def count_running(root, account_id, now=None, exclude_task_id=None):
     """Số việc trung tâm đang được giữ (claim còn hạn) của 1 tài
     khoản — dùng cho worker cap riêng/tài khoản (TN2)."""
     return sum(
         1 for info in list_claims(root, account_id=account_id, now=now)
-        if _counts_toward_cap(info)
+        if info.get("task_id") != exclude_task_id
+        and _counts_toward_cap(info)
     )
 
 
-def count_running_by_kind(root, account_id, now=None):
+def count_running_by_kind(root, account_id, now=None,
+                          exclude_task_id=None):
     """(so worker VIEC, so worker CHAT) dang giu claim con han cua
     1 tai khoan — phuc vu tach lan chat/viec (S2, thi diem
     muse-1992-a, Chu tich duyet 22/11/2026). Phan loai theo khoa
@@ -550,6 +611,8 @@ def count_running_by_kind(root, account_id, now=None):
     task_running = 0
     chat_running = 0
     for info in list_claims(root, account_id=account_id, now=now):
+        if info.get("task_id") == exclude_task_id:
+            continue
         if not _counts_toward_cap(info):
             continue
         if is_chat_room_claim(info["task_id"]):
@@ -591,15 +654,21 @@ def is_chat_room_claim(task_id):
 
 
 def claim_room(root, account_id, room, holder, now=None, wake_id=None,
-               seqs=None):
+               seqs=None, wake_attempts=None):
     """Giu 1 phong chat (W8). Thang -> True; da co nguoi giu -> False.
 
     ``wake_id`` (goi gop 28/11): ma luot danh thuc chat; worker
     chat phai ack dung ma nay moi duoc tra loi, worker luot cu bi
-    tiep quan khong tra loi lai cung snapshot."""
-    extra = {"seqs": list(seqs)} if seqs is not None else None
+    tiep quan khong tra loi lai cung snapshot. ``wake_attempts``
+    chi dung khi lap lai claim cung phong voi snapshot moi ma van
+    phai giu lich su danh thuc khong ack de tinh tran rewake."""
+    extra = {}
+    if seqs is not None:
+        extra["seqs"] = list(seqs)
+    if wake_attempts is not None:
+        extra["wake_attempts"] = list(wake_attempts)
     return claim(root, account_id, chat_room_key(room), holder,
-                 now=now, wake_id=wake_id, extra=extra)
+                 now=now, wake_id=wake_id, extra=extra or None)
 
 
 def is_room_claimed(root, account_id, room, now=None):
@@ -628,33 +697,34 @@ def _cli_release_room(args):
         print("center_claims release-room: %s" % exc, file=sys.stderr)
         return 0
     try:
-        claim = holder_of(args.root, args.account_id, key)
+        with _claim_lock(args.root, args.account_id, key):
+            claim = holder_of(args.root, args.account_id, key)
+            if claim is None:
+                print("center_claims release-room: khong co claim phong %s "
+                      "cua %s — bo qua" % (args.room, args.account_id),
+                      file=sys.stderr)
+                return 0
+            holder = claim.get("holder") if isinstance(claim, dict) else None
+            if isinstance(claim, dict) and claim.get("wake_emitted_at"):
+                print("center_claims release-room: claim da phat wake — "
+                      "khong go qua duong plan chua wake", file=sys.stderr)
+                return 0
+            if holder != args.holder:
+                print("center_claims release-room: holder lech (claim dang "
+                      "do %s giu) — khong go claim phong %s cua %s"
+                      % (holder, args.room, args.account_id), file=sys.stderr)
+                return 0
+            if not str(holder).startswith("center_dispatcher:"):
+                print("center_claims release-room: holder %s khong phai cua "
+                      "dispatcher — khong go claim phong %s cua %s (co the "
+                      "worker dang lam viec)" % (holder, args.room,
+                                                 args.account_id),
+                      file=sys.stderr)
+                return 0
+            released = _release_locked(args.root, args.account_id, key)
     except ValueError as exc:
         print("center_claims release-room: %s" % exc, file=sys.stderr)
         return 0
-    if claim is None:
-        print("center_claims release-room: khong co claim phong %s "
-              "cua %s — bo qua" % (args.room, args.account_id),
-              file=sys.stderr)
-        return 0
-    holder = claim.get("holder") if isinstance(claim, dict) else None
-    if isinstance(claim, dict) and claim.get("wake_emitted_at"):
-        print("center_claims release-room: claim da phat wake — "
-              "khong go qua duong plan chua wake", file=sys.stderr)
-        return 0
-    if holder != args.holder:
-        print("center_claims release-room: holder lech (claim dang "
-              "do %s giu) — khong go claim phong %s cua %s"
-              % (holder, args.room, args.account_id), file=sys.stderr)
-        return 0
-    if not str(holder).startswith("center_dispatcher:"):
-        print("center_claims release-room: holder %s khong phai cua "
-              "dispatcher — khong go claim phong %s cua %s (co the "
-              "worker dang lam viec)" % (holder, args.room,
-                                         args.account_id),
-              file=sys.stderr)
-        return 0
-    released = release_room(args.root, args.account_id, args.room)
     print("center_claims release-room: %s claim phong %s cua %s"
           % ("da go" if released else "khong co",
              args.room, args.account_id))
@@ -683,33 +753,35 @@ def _cli_release_task(args):
               % (args.task_id,), file=sys.stderr)
         return 0
     try:
-        claim = holder_of(args.root, args.account_id, args.task_id)
+        with _claim_lock(args.root, args.account_id, args.task_id):
+            claim = holder_of(args.root, args.account_id, args.task_id)
+            if claim is None:
+                print("center_claims release-task: khong co claim viec %s "
+                      "cua %s — bo qua" % (args.task_id, args.account_id),
+                      file=sys.stderr)
+                return 0
+            holder = claim.get("holder") if isinstance(claim, dict) else None
+            if isinstance(claim, dict) and claim.get("wake_emitted_at"):
+                print("center_claims release-task: claim da phat wake — "
+                      "khong go qua duong plan chua wake", file=sys.stderr)
+                return 0
+            if holder != args.holder:
+                print("center_claims release-task: holder lech (claim dang "
+                      "do %s giu) — khong go claim viec %s cua %s"
+                      % (holder, args.task_id, args.account_id), file=sys.stderr)
+                return 0
+            if not str(holder).startswith("center_dispatcher:"):
+                print("center_claims release-task: holder %s khong phai cua "
+                      "dispatcher — khong go claim viec %s cua %s (co the "
+                      "worker dang lam viec)" % (holder, args.task_id,
+                                                 args.account_id),
+                      file=sys.stderr)
+                return 0
+            released = _release_locked(args.root, args.account_id,
+                                       args.task_id)
     except ValueError as exc:
         print("center_claims release-task: %s" % exc, file=sys.stderr)
         return 0
-    if claim is None:
-        print("center_claims release-task: khong co claim viec %s "
-              "cua %s — bo qua" % (args.task_id, args.account_id),
-              file=sys.stderr)
-        return 0
-    holder = claim.get("holder") if isinstance(claim, dict) else None
-    if isinstance(claim, dict) and claim.get("wake_emitted_at"):
-        print("center_claims release-task: claim da phat wake — "
-              "khong go qua duong plan chua wake", file=sys.stderr)
-        return 0
-    if holder != args.holder:
-        print("center_claims release-task: holder lech (claim dang "
-              "do %s giu) — khong go claim viec %s cua %s"
-              % (holder, args.task_id, args.account_id), file=sys.stderr)
-        return 0
-    if not str(holder).startswith("center_dispatcher:"):
-        print("center_claims release-task: holder %s khong phai cua "
-              "dispatcher — khong go claim viec %s cua %s (co the "
-              "worker dang lam viec)" % (holder, args.task_id,
-                                         args.account_id),
-              file=sys.stderr)
-        return 0
-    released = release(args.root, args.account_id, args.task_id)
     print("center_claims release-task: %s claim viec %s cua %s"
           % ("da go" if released else "khong co",
              args.task_id, args.account_id))

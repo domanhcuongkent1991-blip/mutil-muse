@@ -20,6 +20,12 @@ Bảng phân loại — nguồn/bằng chứng từng dòng:
   (UC-24) — CẤM giả định burst hay hết quota; cờ chỉ ghi "nghi".
 - 410 -> CHAT_GONE: CHƯA quan sát bao giờ.
 - 400 (gửi) -> PERMANENT theo delivery: nguồn thứ cấp.
+- 5xx (500–599) -> RETRYABLE_NETWORK: lỗi phía máy chủ Zalo, thử
+  lại theo lịch mạng đầy đủ của delivery (sửa 02/12/2026 — trước
+  đây rơi xuống UNKNOWN nên chỉ được 1 lần thử lại 60s rồi chết).
+  Đường poll dùng chung hàm này nhưng chỉ rẽ nhánh theo
+  TOKEN_INVALID/success/408 nên 5xx ở poll vẫn đi đường backoff
+  chung như trước, chỉ nhãn lỗi ghi lại đổi.
 - Tín hiệu lạ khác -> UNKNOWN: 1 lần thử lại sau 60s (SUY LUẬN).
 - Lỗi transport (không chạm được máy chủ) -> RETRYABLE_NETWORK: suy
   luận từ hành vi baseline (retry vô hạn với lỗi mạng/API, backoff
@@ -110,6 +116,15 @@ def classify_code(code, direction="poll"):
         return Classification(error_class=ErrorClass.CHAT_GONE, signal="code:410")
     if code == 400:
         return Classification(error_class=ErrorClass.PERMANENT, signal="code:400")
+    if code is not None and 500 <= code <= 599:
+        # 5xx = loi phia may chu Zalo: thu lai duoc theo lich mang
+        # day du (30s->2m->10m->1h->4h) thay vi UNKNOWN (1 lan 60s
+        # roi chet). Poll dung chung ham nay nhung chi re nhanh theo
+        # TOKEN_INVALID/success/408 nen hanh vi poll khong doi.
+        return Classification(
+            error_class=ErrorClass.RETRYABLE_NETWORK,
+            signal="code:%s" % (code,),
+        )
     return Classification(error_class=ErrorClass.UNKNOWN, signal="code:%s" % (code,))
 
 

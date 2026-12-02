@@ -78,6 +78,8 @@ test được không cần hook thật::
 from __future__ import annotations
 
 import json
+import os
+import secrets
 from pathlib import Path
 
 import muse_common  # noqa: F401  (đưa repo root lên sys.path)
@@ -106,6 +108,13 @@ WORKER_CAP_PER_ACCOUNT = 2  # tối đa 2 việc/tài khoản (SUY LUẬN — TN
 CHAT_WORKER_CAP = 1  # toi da 1 worker chat dong thoi/tai khoan (S2)
 MAX_WAKES_PER_CYCLE = 1  # tối đa 1 việc/chu kỳ hook (SUY LUẬN — TN2)
 LEADER_ACCOUNT_ID = "muse-chinh"  # truong nhom (chu nhan chot 28/11)
+
+
+def _unique_wake_id(prefix, now):
+    """Ma luot danh thuc duy nhat ke ca khi claim lai trong cung
+    mot giay: mili-giay + pid + hau to ngau nhien."""
+    return "%s-%d-%d-%s" % (
+        prefix, int(now * 1000), os.getpid(), secrets.token_hex(4))
 
 
 def _is_owner_task(record, account_id):
@@ -438,7 +447,7 @@ def _sweep_progress_expired(root, account_id, now, log_fn, alert_fn):
 
 
 def _sweep_reserved_claims(root, account_id, tasks, now, log_fn):
-    """Don claim reserved theo wake da phat that (sua 28/11).
+    """Don claim reserved cua VIEC theo wake da phat that (sua 28/11).
 
     Chi dem wake_no_ack khi wake da phat du 3 lan trong 900s ma
     van chua ack; chua du thi giu claim de re-wake cung wake_id.
@@ -452,6 +461,11 @@ def _sweep_reserved_claims(root, account_id, tasks, now, log_fn):
     changed = False
     for info in center_claims.list_claims(root, account_id=account_id, now=now):
         task_id = info["task_id"]
+        if center_claims.is_chat_room_claim(task_id):
+            # Claim chat do plan_chat_for_account quan ly tran
+            # rewake/tam lui rieng; sweep viec khong duoc go claim
+            # phong chu nhan dang gian nhip rewake.
+            continue
         if info.get("phase") == center_claims.PHASE_RUNNING:
             if task_id in state:
                 del state[task_id]
@@ -488,6 +502,24 @@ def _sweep_reserved_claims(root, account_id, tasks, now, log_fn):
         log_fn("center_dispatcher account=%s viec=%s: danh thuc "
                "khong ack lan %d (no_session), da giai phong giu cho"
                % (account_id, task_id, count))
+        # (Sua 02/12) Việc trưởng nhóm/chủ nhân được miễn tạm lui
+        # nhưng không được im lặng quay vòng đánh thức vô hạn khi
+        # làn worker chết: đủ số lần không ack thì phát cảnh báo
+        # để lộ điểm chết (sự cố t-e98484568257: 161 lượt wake
+        # pending, không worker nào chạy).
+        if count >= WAKE_NO_ACK_MAX:
+            _fire_alert(
+                root, account_id, "wake_no_ack",
+                "wake_no_ack|%s|%s" % (account_id, task_id),
+                "Cảnh báo việc không có worker nhận: việc %s của "
+                "tài khoản %s đã được đánh thức %d lần mà không "
+                "worker nào xác nhận bắt đầu. Kiểm tra làn đánh "
+                "thức việc (hook multibot-incoming) và phiên trực "
+                "của tài khoản." % (task_id, account_id, count),
+                detail={"task_id": task_id, "wake_no_ack_count": count,
+                        "classification": "no_session"},
+                fingerprint="wake_no_ack|%s|%d" % (
+                    task_id, WAKE_NO_ACK_MAX))
     deferred = set()
     fail_counts = {}
     for task_id, entry in list(state.items()):
@@ -881,6 +913,10 @@ def _wake_eligible_by_room(root, account_id, deps, now):
 BLOCKED_RECEIPT_TEXT = "Đã nhận tin của anh, em đang kiểm tra và sẽ trả lời tiếp."
 BLOCKED_AFTER_SECONDS = 120
 PARK_SECONDS = 900
+# Tran rewake chat (02/12): sau WAKE_NO_ACK_MAX lan phat wake khong
+# ack, phong thao luan tam lui PARK_SECONDS nhu duong viec; phong
+# chu nhan khong tam lui han ma chi rewake moi 900 giay kem canh bao.
+CHAT_OWNER_REWAKE_INTERVAL_SECONDS = 900
 
 
 def _chat_parked_path(root, account_id):
@@ -895,8 +931,22 @@ def _load_chat_parked(root, account_id):
 
 def _park_chat(root, account_id, room, seqs, reason, now):
     parked = _load_chat_parked(root, account_id)
-    parked[room] = {"seqs": list(seqs), "reason": str(reason)[:200],
-                    "at": now, "until": now + PARK_SECONDS}
+    seq_set = {seq for seq in seqs
+               if isinstance(seq, int) and not isinstance(seq, bool)}
+    until = now + PARK_SECONDS
+    existing = parked.get(room)
+    if isinstance(existing, dict) \
+            and isinstance(existing.get("until"), (int, float)) \
+            and existing["until"] > now:
+        existing_seqs = existing.get("seqs")
+        if isinstance(existing_seqs, list):
+            seq_set.update(
+                seq for seq in existing_seqs
+                if isinstance(seq, int) and not isinstance(seq, bool))
+        until = max(until, existing["until"])
+    parked[room] = {"seqs": sorted(seq_set),
+                    "reason": str(reason)[:200],
+                    "at": now, "until": until}
     atomic_write_json(_chat_parked_path(root, account_id), parked)
 
 
@@ -907,6 +957,61 @@ def _parked_seqs(root, account_id, room, now):
         seqs = entry.get("seqs")
         return set(seqs) if isinstance(seqs, list) else set()
     return set()
+
+
+def _chat_wake_attempts(info):
+    """(so lan wake da phat, moc phat gan nhat) cua 1 claim chat."""
+    attempts = []
+    raw_attempts = info.get("wake_attempts") if isinstance(info, dict) else None
+    if isinstance(raw_attempts, list):
+        attempts = [value for value in raw_attempts
+                    if isinstance(value, (int, float))
+                    and not isinstance(value, bool)]
+    emitted = info.get("wake_emitted_at") if isinstance(info, dict) else None
+    if not isinstance(emitted, (int, float)) or isinstance(emitted, bool):
+        emitted = None
+    if attempts:
+        return len(attempts), max(attempts)
+    if emitted is not None:
+        return 1, emitted
+    return 0, None
+
+
+def _chat_cap_blocked(root, account_id, now, total_cap,
+                      exclude_task_id=None):
+    """Kiem tra cap lan chat. ``exclude_task_id`` bo qua chinh claim
+    dang rewake: claim do da giu cho tu truoc, cap chi chan khi mot
+    worker khac da chiem het suat chat/tong."""
+    total_running = center_claims.count_running(
+        root, account_id, now=now, exclude_task_id=exclude_task_id)
+    _task_running, chat_running = center_claims.count_running_by_kind(
+        root, account_id, now=now, exclude_task_id=exclude_task_id)
+    blocked = chat_running >= CHAT_WORKER_CAP or total_running >= total_cap
+    return blocked, chat_running, total_running
+
+
+def _log_chat_cap_blocked(log_fn, account_id, chat_running,
+                          total_running, total_cap):
+    log_fn("center_dispatcher account=%s: worker cap lan chat "
+           "(chat dang chay=%d, cap chat=%d, tong dang chay=%d, "
+           "tran tong=%d), chat cho"
+           % (account_id, chat_running, CHAT_WORKER_CAP,
+              total_running, total_cap))
+
+
+def _alert_chat_rewake_no_ack(root, account_id, room, seqs, info,
+                              attempts):
+    seq_key = ",".join(str(seq) for seq in seqs)
+    return _fire_alert(
+        root, account_id, "cap_stuck",
+        "chat_rewake|%s|%s" % (account_id, room),
+        "Cảnh báo: phòng %s của tài khoản %s đã được đánh thức %d "
+        "lần nhưng worker chưa xác nhận bắt đầu; hệ thống sẽ đánh "
+        "thức lại chậm hơn." % (room, account_id, attempts),
+        detail={"room": room, "seqs": list(seqs),
+                "wake_attempts": attempts,
+                "wake_id": info.get("wake_id")},
+        fingerprint="chat-rewake|%s|%s|%s" % (account_id, room, seq_key))
 
 
 def _sweep_blocked_chats(root, account_id, now, log_fn):
@@ -985,6 +1090,64 @@ def _enqueue_early_typing(root, account_id, room, seqs, log_fn):
                % account_id)
 
 
+def _chat_seqs_still_needed(root, account_id, room, seqs):
+    """Loc lai seqs bang trang thai MOI NHAT (moc/handled/loop).
+
+    Brief loc seqs theo moc ``replied_up_to_seq``, ``handled_seqs``
+    va tin vong lap tai thoi diem worker mo brief. Neu planner chi
+    dua vao snapshot cu trong claim thi co the phat wake cho seqs
+    ma brief se loc thanh rong (muse-1992-a: [1432, 1442, 1477]).
+    Ham nay la diem kiem chung chung: chi seq con ton tai trong
+    phong, lon hon moc, chua handled va khong phai tin vong lap
+    moi con can tra loi."""
+    state = read_chat_state(root, account_id)
+    marker = replied_up_to_seq(state, room)
+    handled = handled_seqs(state, room)
+    by_seq = {
+        entry["seq"]: entry
+        for entry in read_local_messages(root)
+        if (entry["record"].get("room") or "chung") == room
+    }
+    out = []
+    for seq in seqs or []:
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            continue
+        entry = by_seq.get(seq)
+        if entry is None:
+            continue
+        if seq <= marker or seq in handled:
+            continue
+        if _is_loop_rereply(entry["record"]):
+            continue
+        out.append(seq)
+    return out
+
+
+def _release_stale_chat_claims(root, account_id, now):
+    """Go claim chat ma toan bo seqs da khong con can tra loi.
+
+    Chay TRUOC ca khi khong con phong du dieu kien wake: truoc day
+    plan tra None som khi by_room rong nen claim running/reserved
+    voi seqs cu van nam lai, worker mo brief thay snapshot rong
+    roi ket thuc im lang ma claim khong duoc go, chu ky sau lai
+    co the danh thuc lai cung danh sach cu."""
+    for info in center_claims.list_claims(
+            root, account_id=account_id, now=now):
+        task_id = info.get("task_id") or ""
+        if not center_claims.is_chat_room_claim(task_id):
+            continue
+        seqs = info.get("seqs") or []
+        if not seqs:
+            continue
+        room = ("dm:%s" % account_id
+                if task_id.startswith(center_claims.CHAT_CLAIM_PREFIX + "dm-")
+                else "chung")
+        if _chat_seqs_still_needed(root, account_id, room, seqs):
+            continue
+        center_claims.release(root, account_id, task_id,
+                              wake_id=info.get("wake_id"))
+
+
 def plan_chat_for_account(root, account_id, deps=None, now=None):
     """Lap ke hoach tra loi chat (sua 28/11): phong chu nhan truoc;
     claim reserved cung phong duoc re-wake cung wake_id; typing som
@@ -1004,6 +1167,10 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
                              if e["seq"] not in parked]
             if not by_room[room]:
                 del by_room[room]
+    # Don claim chat cu ngay ca khi khong con phong nao du dieu
+    # kien: claim voi seqs da qua moc/handled khong duoc nam lai
+    # de phat wake thua o chu ky sau.
+    _release_stale_chat_claims(root, account_id, now)
     if not by_room:
         return None
     try:
@@ -1012,32 +1179,17 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
             _wlog.record(root, account_id, _room, "eligible")
     except Exception:
         pass
-    # Claim chat da tra loi xong (moc da qua het seq cua claim) thi
-    # giai phong ngay; khong de cap worker chan phong khac toi het
-    # lease tien do (test that 01/12: claim seq da xong van running).
-    _state_now = read_chat_state(root, account_id)
-    for _info in center_claims.list_claims(
-            root, account_id=account_id, now=now):
-        _tid = _info.get("task_id") or ""
-        if not center_claims.is_chat_room_claim(_tid):
-            continue
-        if _info.get("phase") != center_claims.PHASE_RUNNING:
-            continue
-        _seqs = _info.get("seqs") or []
-        if not _seqs:
-            continue
-        _room = ("dm:%s" % account_id
-                 if _tid.startswith(center_claims.CHAT_CLAIM_PREFIX + "dm-")
-                 else "chung")
-        if replied_up_to_seq(_state_now, _room) >= max(_seqs):
-            center_claims.release(root, account_id, _tid,
-                                  wake_id=_info.get("wake_id"))
     rooms = sorted(by_room, key=lambda r: (
         0 if _room_is_owner(r, by_room[r], account_id) else 1,
         by_room[r][0]["seq"]))
     for room in rooms:
-        seqs = [entry["seq"] for entry in by_room[room]]
+        seqs = _chat_seqs_still_needed(
+            root, account_id, room,
+            [entry["seq"] for entry in by_room[room]])
+        if not seqs:
+            continue
         key = center_claims.chat_room_key(room)
+        preserved_attempts = None
         info = center_claims.holder_of(root, account_id, key)
         if isinstance(info, dict):
             phase = center_claims.claim_phase(root, account_id, key)
@@ -1053,32 +1205,109 @@ def plan_chat_for_account(root, account_id, deps=None, now=None):
                 # lan nhanh 5 giay phat 4 wake cho cung mot tin).
                 _emitted = info.get("wake_emitted_at")
                 if isinstance(_emitted, (int, float)) \
+                        and not isinstance(_emitted, bool) \
                         and now - _emitted < center_claims.ACK_WAIT_SECONDS:
                     continue
-                # Re-wake cung wake_id: claim reserved khong chan
-                # replan; cap khong tinh reserved qua 90s.
-                _enqueue_early_typing(root, account_id, room, seqs, log_fn)
-                return {"account_id": account_id, "room": room,
-                        "seqs": seqs, "kind": "center_chat",
-                        "holder": info.get("holder"),
-                        "wake_id": info.get("wake_id"),
-                        "rewake": True}
-        total_running = center_claims.count_running(
-            root, account_id, now=now)
-        _task_running, chat_running = \
-            center_claims.count_running_by_kind(root, account_id, now=now)
-        if chat_running >= CHAT_WORKER_CAP or total_running >= total_cap:
-            log_fn("center_dispatcher account=%s: worker cap lan chat "
-                   "(chat dang chay=%d, cap chat=%d, tong dang chay=%d, "
-                   "tran tong=%d), chat cho"
-                   % (account_id, chat_running, CHAT_WORKER_CAP,
-                      total_running, total_cap))
+                attempts, last_emitted = _chat_wake_attempts(info)
+                same_snapshot = list(info.get("seqs") or []) == seqs
+                if attempts >= WAKE_NO_ACK_MAX:
+                    if not _room_is_owner(room, by_room[room], account_id):
+                        # Phong thao luan: tam lui nhu duong viec —
+                        # park cac seq hien tai va go claim de phong
+                        # khac di tiep.
+                        _park_chat(root, account_id, room, seqs,
+                                   "wake_no_ack", now)
+                        center_claims.release(
+                            root, account_id, key,
+                            wake_id=info.get("wake_id"))
+                        log_fn("center_dispatcher account=%s phong=%s: "
+                               "danh thuc khong ack %d lan, tam lui "
+                               "%d giay"
+                               % (account_id, room, attempts,
+                                  PARK_SECONDS))
+                        continue
+                    # Phong chu nhan: canh bao 1 lan cho moi snapshot
+                    # (dedup theo van tay) va gian nhip rewake thay
+                    # vi tam lui han.
+                    _alert_chat_rewake_no_ack(
+                        root, account_id, room, seqs, info, attempts)
+                    if last_emitted is not None \
+                            and now - last_emitted \
+                            < CHAT_OWNER_REWAKE_INTERVAL_SECONDS:
+                        continue
+                    blocked, chat_running, total_running = \
+                        _chat_cap_blocked(root, account_id, now,
+                                          total_cap, exclude_task_id=key)
+                    if blocked:
+                        _log_chat_cap_blocked(
+                            log_fn, account_id, chat_running,
+                            total_running, total_cap)
+                        return None
+                    if same_snapshot:
+                        _enqueue_early_typing(
+                            root, account_id, room, seqs, log_fn)
+                        return {"account_id": account_id, "room": room,
+                                "seqs": seqs, "kind": "center_chat",
+                                "holder": info.get("holder"),
+                                "wake_id": info.get("wake_id"),
+                                "rewake": True}
+                    center_claims.release(
+                        root, account_id, key,
+                        wake_id=info.get("wake_id"))
+                    holder = "center_dispatcher:%d" % int(now)
+                    wake_id = _unique_wake_id(
+                        "w-chat-%s" % room.replace(":", "-"), now)
+                    if not center_claims.claim_room(
+                            root, account_id, room, holder, now=now,
+                            wake_id=wake_id, seqs=seqs,
+                            wake_attempts=info.get("wake_attempts")):
+                        continue
+                    _enqueue_early_typing(
+                        root, account_id, room, seqs, log_fn)
+                    return {"account_id": account_id, "room": room,
+                            "seqs": seqs, "kind": "center_chat",
+                            "holder": holder, "wake_id": wake_id}
+                # Claim reserved mang snapshot cu (seqs da qua moc/
+                # handled hoac thieu seq moi) thi khong re-wake
+                # nguyen danh sach cu: go claim cu va lap claim moi
+                # voi seqs da loc lai o duoi.
+                if not same_snapshot:
+                    preserved_attempts = info.get("wake_attempts")
+                    center_claims.release(
+                        root, account_id, key,
+                        wake_id=info.get("wake_id"))
+                else:
+                    # Cap kiem tra TRUOC rewake (bo qua chinh claim
+                    # dang cho ack): worker khac da chiem het suat
+                    # thi rewake cung phai cho, khong vuot cap.
+                    blocked, chat_running, total_running = \
+                        _chat_cap_blocked(root, account_id, now,
+                                          total_cap, exclude_task_id=key)
+                    if blocked:
+                        _log_chat_cap_blocked(
+                            log_fn, account_id, chat_running,
+                            total_running, total_cap)
+                        return None
+                    _enqueue_early_typing(
+                        root, account_id, room, seqs, log_fn)
+                    return {"account_id": account_id, "room": room,
+                            "seqs": seqs, "kind": "center_chat",
+                            "holder": info.get("holder"),
+                            "wake_id": info.get("wake_id"),
+                            "rewake": True}
+        blocked, chat_running, total_running = _chat_cap_blocked(
+            root, account_id, now, total_cap)
+        if blocked:
+            _log_chat_cap_blocked(log_fn, account_id, chat_running,
+                                  total_running, total_cap)
             return None
         holder = "center_dispatcher:%d" % int(now)
-        wake_id = "w-chat-%s-%d" % (room.replace(":", "-"), int(now))
+        wake_id = _unique_wake_id(
+            "w-chat-%s" % room.replace(":", "-"), now)
         if not center_claims.claim_room(
                 root, account_id, room, holder, now=now,
-                wake_id=wake_id, seqs=seqs):
+                wake_id=wake_id, seqs=seqs,
+                wake_attempts=preserved_attempts):
             continue
         _enqueue_early_typing(root, account_id, room, seqs, log_fn)
         return {"account_id": account_id, "room": room,
@@ -1511,8 +1740,18 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
             and (info.get("wake_attempts")
                  or str(info.get("holder") or "").startswith(
                      "center_dispatcher")))
+    def _rewake_due(item):
+        """Re-wake việc chỉ đến hạn khi lượt wake trước đã quá hạn
+        chờ ack (sua 02/12): claim reserved vừa phát wake thì chờ
+        worker ack trong ACK_WAIT_SECONDS thay vì phát wake lặp
+        mỗi chu kỳ hook (~10 giây) như sự cố t-e98484568257."""
+        info = center_claims.holder_of(root, account_id, item["task_id"])
+        _count, last_emitted = _chat_wake_attempts(info)
+        if last_emitted is None:
+            return True
+        return now - last_emitted >= center_claims.ACK_WAIT_SECONDS
     _rewake_pending = any(
-        _is_rewake(item)
+        _is_rewake(item) and _rewake_due(item)
         for item in own if item["task_id"] not in deferred_tasks)
     if (task_running >= cap or running >= total_cap) and not _rewake_pending:
         log_fn(
@@ -1568,20 +1807,26 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
     wake_id = None
     for item in candidates:
         info = center_claims.holder_of(root, account_id, item["task_id"])
-        if _is_rewake(item):
+        if _is_rewake(item) and _rewake_due(item):
             candidate = item
             holder = info.get("holder")
             wake_id = info.get("wake_id")
             break
     if candidate is None:
+        # Việc đang chờ ack trong hạn ACK_WAIT không được chọn lại
+        # qua đường claim mới (claim reserved hết hạn bị coi là
+        # chưa giữ) — giữ đúng nhịp giãn rewake ở trên.
+        selectable = [
+            item for item in candidates
+            if not (_is_rewake(item) and not _rewake_due(item))]
         candidate = center_claims.select_oldest_unclaimed(
-            candidates,
+            selectable,
             lambda tid: center_claims.is_claimed(root, account_id, tid, now=now),
         )
         if candidate is None:
             return summary
         holder = "center_dispatcher:%d" % int(now)
-        wake_id = "w-%s-%d" % (candidate["task_id"], int(now))
+        wake_id = _unique_wake_id("w-%s" % candidate["task_id"], now)
         if not center_claims.claim(root, account_id, candidate["task_id"],
                                    holder, now=now, wake_id=wake_id):
             return summary
