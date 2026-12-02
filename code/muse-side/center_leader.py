@@ -56,7 +56,8 @@ def _default_post(config, payload, timeout=30):
 
 def create_child_task(config, parent_code, title, body, assignee,
                       due_at=None, kind="khac", post_fn=None,
-                      sleep_fn=None, pace_seconds=PACE_SECONDS):
+                      sleep_fn=None, pace_seconds=PACE_SECONDS,
+                      parent_task_id=None):
     """Tao 1 viec con giao cho dung 1 tai khoan. Tra ve dict
     {task_id, duplicate, attempts} khi hub tra 200; raise
     RuntimeError khi het luot thu hoac hub tra loi vinh vien."""
@@ -70,6 +71,14 @@ def create_child_task(config, parent_code, title, body, assignee,
         "due_at": due_at,
         "client_key": child_client_key(parent_code, assignee),
     }
+    # (02/12) Viec me that tren hub: gui parent_task_id de hub kiem
+    # han/tran/cam long truong nhom. parent_code dang task_id thi
+    # tu suy ra khi khong truyen rieng.
+    if parent_task_id is None and isinstance(parent_code, str) \
+            and parent_code.startswith("t-"):
+        parent_task_id = parent_code
+    if parent_task_id:
+        payload["parent_task_id"] = parent_task_id
     backoff = BACKOFF_START_SECONDS
     for attempt in range(1, MAX_ATTEMPTS + 1):
         status, response, _error = post_fn(config, payload)
@@ -93,7 +102,8 @@ def create_child_task(config, parent_code, title, body, assignee,
 
 
 def create_child_tasks(config, parent_code, children, post_fn=None,
-                       sleep_fn=None, pace_seconds=PACE_SECONDS):
+                       sleep_fn=None, pace_seconds=PACE_SECONDS,
+                       parent_task_id=None):
     """Tao tuan tu cac viec con, gian nhip giua cac lan tao.
 
     ``children``: list dict {title, body, assignee, due_at?, kind?}.
@@ -110,7 +120,9 @@ def create_child_tasks(config, parent_code, children, post_fn=None,
                 config, parent_code, child["title"], child["body"],
                 child["assignee"], due_at=child.get("due_at"),
                 kind=child.get("kind", "khac"), post_fn=post_fn,
-                sleep_fn=sleep_fn, pace_seconds=pace_seconds)
+                sleep_fn=sleep_fn, pace_seconds=pace_seconds,
+                parent_task_id=child.get("parent_task_id")
+                or parent_task_id)
             result["assignee"] = child["assignee"]
         except RuntimeError as exc:
             result = {"assignee": child["assignee"],
@@ -135,6 +147,7 @@ def run_cli(argv=None, post_fn=None, config_loader=None):
     parser.add_argument("--body-file", required=True)
     parser.add_argument("--due-at", default=None)
     parser.add_argument("--kind", default="khac")
+    parser.add_argument("--parent-task-id", default=None)
     args = parser.parse_args(argv)
     loader = config_loader or center_fetcher.load_center_configs
     configs = loader(args.root)
@@ -152,7 +165,7 @@ def run_cli(argv=None, post_fn=None, config_loader=None):
         result = create_child_task(
             config, args.parent_code, args.title, body,
             args.assignee, due_at=due_at, kind=args.kind,
-            post_fn=post_fn)
+            post_fn=post_fn, parent_task_id=args.parent_task_id)
     except RuntimeError as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))
         return 1

@@ -42,12 +42,12 @@ from pc.config import default_base_dir  # noqa: E402
 
 DEFAULT_PORT = 8787
 DEFAULT_BIND = "127.0.0.1"
-# Tran body UI (v0.2.5, T3b; DOI 20/11): 52 MB de form gui tin trung
-# tam tai duoc file 50 MB + mep multipart (de file 51 MB van toi duoc
+# Tran body UI (v0.2.5, T3b; DOI 02/12): 202 MB de form gui tin trung
+# tam tai duoc file 200 MB + mep multipart (de file 201 MB van toi duoc
 # store de nhan cau loi than thien, thay vi bi cong 413 kho). Cac form
-# khac van nho hon tran nay rat nhieu; file qua 50 MB bi store tu choi
+# khac van nho hon tran nay rat nhieu; file qua 200 MB bi store tu choi
 # 413 o lop duoi.
-MAX_BODY_BYTES = 52 * 1024 * 1024
+MAX_BODY_BYTES = 202 * 1024 * 1024
 ALLOWED_BINDS = ("127.0.0.1", "::1", "localhost")
 
 _IPV4_WITH_PORT_RE = re.compile(r"^(\d+\.\d+\.\d+\.\d+):\d+$")

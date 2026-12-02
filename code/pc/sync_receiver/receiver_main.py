@@ -49,7 +49,7 @@ Ranh giới cứng (kiểm chứng bằng grep ở test):
 - Trần bảo vệ (SUY LUẬN): body tối đa 1MB, tối đa 100 dòng/đợt, mỗi
   dòng tối đa 64KB. Syncer gửi đợt ≤50 dòng/256KB nên trần này không
   chặn luồng bình thường. Rieng endpoint tai file trung tam
-  (v0.2.5; DOI 20/11): tran rieng 52 MB (file toi da 50 MB + mep multipart — de file 51 MB van toi duoc store de nhan cau loi than thien, thay vi bi cong 413 kho).
+  (v0.2.5; DOI 02/12): tran rieng 202 MB (file toi da 200 MB + mep multipart — de file 201 MB van toi duoc store de nhan cau loi than thien, thay vi bi cong 413 kho).
 - Cắt tỉa file trả lời: cùng chính sách 30 ngày như hàng đợi (04 §4),
   chạy lúc khởi động + mỗi giờ; chỉ cắt theo ``sent_at``, giữ dòng
   không parse được. KHÔNG sua logic cat tia nay o chặng T1 (phan
@@ -88,10 +88,10 @@ DEFAULT_BIND = "0.0.0.0"
 DEFAULT_ALLOW_CIDRS = "127.0.0.0/8,::1/128,100.64.0.0/10"
 MAX_BODY_BYTES = 1024 * 1024
 # Tran rieng cho POST /v1/center/<account>/files (v0.2.5): file toi
-# da 50 MB + mep multipart (~1 MB). Tran 52 MB de file 51 MB van
+# da 200 MB + mep multipart (~1 MB). Tran 202 MB de file 201 MB van
 # toi duoc store (cau loi than thien); body vuot tran nay -> 413
 # file_too_large (khong doc body vao bo nho).
-MAX_FILE_BODY_BYTES = 52 * 1024 * 1024
+MAX_FILE_BODY_BYTES = 202 * 1024 * 1024
 MAX_ENTRIES_PER_BATCH = 100
 MAX_ENTRY_BYTES = 64 * 1024
 # SUY LUAN (04 §4): toi da 1 request/2s/bot.
@@ -710,8 +710,8 @@ def make_handler(ctx):
             /messages + /status cung kiem tra co nguoi goi tu T3c —
             NS-03, khong chi /files). Ghi kho qua store (bytes
             tmp+rename + sidecar). Loi: rong -> 400 ``empty_file``;
-            qua 50 MB/file
-            -> 413 ``file_too_large`` (PERMANENT); tong kho 2 GB
+            qua 200 MB/file
+            -> 413 ``file_too_large`` (PERMANENT); tong kho 4 GB
             day -> 413 ``store_full`` (RETRYABLE); ten file sai hoac
             khop mau R6 -> 400. Khong log ten file (co the chua
             secret) — chi log dung luong.
@@ -817,7 +817,8 @@ def make_handler(ctx):
             try:
                 task, duplicate = center.create_task(
                     account_id, title, body, kind, assignees, due_at,
-                    client_key)
+                    client_key,
+                    parent_task_id=payload.get("parent_task_id"))
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)
                 return
