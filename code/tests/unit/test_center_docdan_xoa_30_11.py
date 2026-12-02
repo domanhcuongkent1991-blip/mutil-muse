@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from pc.center import center_store as store_mod
+from pc.ui import ui_pages
 
 
 class TestDocDanXoa(unittest.TestCase):
@@ -67,6 +68,18 @@ class TestDocDanXoa(unittest.TestCase):
         feed, _latest, _floor = self.store.get_feed(0, limit=10)
         archived = [i for i in feed if i["kind"] == "task_archived"]
         self.assertEqual(len(archived), 2)
+
+    def test_center_fragment_delete_done_button(self):
+        health = {"accounts": 1, "open_tasks": 0, "overdue_tasks": 0}
+        html = ui_pages.center_fragment_html(
+            [], [], health, {}, {}, 0,
+            csrf_token="tok", done_task_count=3)
+        self.assertIn("Xóa việc đã xong (3)", html)
+        self.assertIn('action="/api/archive-terminal-tasks"', html)
+        html0 = ui_pages.center_fragment_html(
+            [], [], health, {}, {}, 0,
+            csrf_token="tok", done_task_count=0)
+        self.assertNotIn("Xóa việc đã xong", html0)
 
     def test_reset_archives_files_and_keeps_seq(self):
         meta = self.store.save_file("owner", "a.txt", b"abc")
