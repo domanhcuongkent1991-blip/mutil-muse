@@ -48,9 +48,9 @@ import fetcher
 from muse_common import ensure_dir
 from shared import ids
 
-MAX_FILE_BYTES = 50 * 1024 * 1024  # 50 MB/file — DOI 20/11 (sua Q-C7 cu 19/11)
-UPLOAD_TIMEOUT_SECONDS = 180  # file 50 MB qua Tailscale can timeout dai — tang tu 60s (file 10 MB)
-DOWNLOAD_TIMEOUT_SECONDS = 180  # tai file 50 MB qua Tailscale — tang tu 60s nhu upload
+MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB/file — DOI 02/12 (noi tu 50 MB)
+UPLOAD_TIMEOUT_SECONDS = 600  # file 200 MB qua Tailscale can timeout dai (02/12)
+DOWNLOAD_TIMEOUT_SECONDS = 600  # tai file 200 MB qua Tailscale (02/12)
 FILES_DIRNAME = "center_files"
 FILE_ID_RE = re.compile(r"^f-[0-9a-f]{12}$")
 
@@ -149,7 +149,7 @@ def upload_file(root, account_id, file_path, config=None, log_fn=None,
 
     ``file_path``: duong dan file cuc bo (ten file goc lay tu ten
     file nay). Kiem tra cuc bo truoc khi goi mang: rong -> bad_request;
-    qua 50 MB -> too_large (khong goi mang).
+    qua 200 MB -> too_large (khong goi mang).
     """
     log_fn = log_fn or _default_log
     if config is None:

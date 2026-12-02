@@ -116,7 +116,7 @@ PRUNE_DAY_VALUES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 PRUNE_RETENTION_DAYS_VALUES = (7, 15, 30, 60, 120)
 DEFAULT_PRUNE_DAY = "sun"  # Chu nhat (Q2)
 DEFAULT_PRUNE_RETENTION_DAYS = 30  # Q3
-DEFAULT_PRUNE_NEAR_FULL_FRACTION = 0.8  # 80% kho 2 GB (Q2)
+DEFAULT_PRUNE_NEAR_FULL_FRACTION = 0.8  # 80% tong kho (Q2)
 PRUNE_NEAR_FULL_MIN = 0.5  # SPEC TT19
 PRUNE_NEAR_FULL_MAX = 0.95  # SPEC TT19
 # Cac khoa duoc phep trong center.json (khoa la o POST -> tu choi
@@ -124,7 +124,7 @@ PRUNE_NEAR_FULL_MAX = 0.95  # SPEC TT19
 # nguyen khi ghi lai — GC-02).
 CENTER_CONFIG_KEYS = ("prune_day", "prune_retention_days",
                       "prune_near_full_fraction", "overdue_severe_hours",
-                      "shared_links_open_to_all")
+                      "shared_links_open_to_all", "file_store_dir")
 # (Link chung, D-LC-16 — 21/11) Co "mo Link chung cho moi tai
 # khoan", bool, mac dinh False. DIEN GIAI THEO DAP AN DA DUYET
 # 17:31 21/11 (nghia (c) + luu san co): co DUOC LUU SAN de sau
@@ -138,8 +138,9 @@ DEFAULT_SHARED_LINKS_OPEN_TO_ALL = False
 PRUNE_TRIGGER_VALUES = ("schedule", "near_full", "manual")
 
 # --- Kho file dinh kem (v0.2.5, Q-C7 — SPEC TT16, doc 10 §5.7) --------
-MAX_FILE_BYTES = 50 * 1024 * 1024        # 50 MB/file — DOI 20/11 (sua Q-C7 cu 19/11)
-MAX_FILE_STORE_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB tong kho — DOI 20/11 (sua Q-C7 cu 19/11)
+MAX_FILE_BYTES = 200 * 1024 * 1024        # 200 MB/file — DOI 02/12 (noi tu 50 MB)
+MAX_FILE_STORE_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB tong kho — DOI 02/12 (noi tu 2 GB)
+MAX_CHILD_TASKS = 20  # tran viec con cho 1 viec me co truong nhom (02/12)
 MAX_FILE_NAME_LEN = 200  # ky tu Unicode (cung cap voi tieu de viec)
 # File khong co tin tham chieu xoa sau 7 ngay; lich don chay theo
 # SPEC TT19 (v0.5.0): lich theo ngay 21:00 + tu don khi kho gan day
@@ -280,6 +281,11 @@ def _normalize_task(task):
                               if isinstance(a, str)]
     if "source_msg_id" not in task:
         task["source_msg_id"] = None
+    # (02/12) Truong nhom + viec me: ban ghi cu thieu -> None.
+    if not isinstance(task.get("leader_account"), str):
+        task["leader_account"] = None
+    if not isinstance(task.get("parent_task_id"), str):
+        task["parent_task_id"] = None
     return task
 
 
@@ -714,7 +720,8 @@ def load_center_config(root):
               "prune_retention_days": DEFAULT_PRUNE_RETENTION_DAYS,
               "prune_near_full_fraction": DEFAULT_PRUNE_NEAR_FULL_FRACTION,
               "shared_links_open_to_all":
-                  DEFAULT_SHARED_LINKS_OPEN_TO_ALL}
+                  DEFAULT_SHARED_LINKS_OPEN_TO_ALL,
+              "file_store_dir": ""}
     if isinstance(data, dict):
         severe = data.get("overdue_severe_hours")
         if isinstance(severe, (int, float)) and not isinstance(severe, bool) \
@@ -738,7 +745,31 @@ def load_center_config(root):
         flag = data.get("shared_links_open_to_all")
         if isinstance(flag, bool):
             config["shared_links_open_to_all"] = flag
+        store_dir = data.get("file_store_dir")
+        if isinstance(store_dir, str) and store_dir.strip():
+            config["file_store_dir"] = store_dir.strip()
     return config
+
+
+def check_file_store_dir(path_text):
+    """(02/12) Kiem duong dan thu muc luu file truoc khi luu: phai
+    la duong dan tuyet doi, ton tai, la thu muc va ghi duoc (ghi
+    thu 1 file tam roi xoa). Tra ve (Path, None) hoac (None, loi)."""
+    if not isinstance(path_text, str) or not path_text.strip():
+        return None, "đường dẫn thư mục lưu file trống"
+    path = Path(path_text.strip())
+    if not path.is_absolute():
+        return None, "đường dẫn thư mục lưu file phải là đường dẫn tuyệt đối"
+    if not path.is_dir():
+        return None, "thư mục lưu file không tồn tại"
+    probe = path / ".center-file-store-probe"
+    try:
+        fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.close(fd)
+        probe.unlink()
+    except OSError:
+        return None, "thư mục lưu file không ghi được"
+    return path, None
 
 
 def validate_center_config_updates(updates):
@@ -784,6 +815,17 @@ def validate_center_config_updates(updates):
             if not isinstance(raw, bool):
                 return None, "giá trị không hợp lệ"
             clean[key] = raw
+        elif key == "file_store_dir":
+            # (02/12) Rong = quay ve thu muc mac dinh center/files.
+            if not isinstance(raw, str):
+                return None, "đường dẫn thư mục lưu file không hợp lệ"
+            if not raw.strip():
+                clean[key] = ""
+            else:
+                _path, error = check_file_store_dir(raw)
+                if error is not None:
+                    return None, error
+                clean[key] = raw.strip()
     return clean, None
 
 
@@ -1372,7 +1414,8 @@ class CenterStore:
 
     # -- tao viec --------------------------------------------------------
     def create_task(self, caller, title, body, kind, assigned_to, due_at,
-                    client_key, allow_over_cap=False):
+                    client_key, allow_over_cap=False,
+                    leader_account=None, parent_task_id=None):
         """Tao viec + tu sinh tin giao-viec trong cung 1 lan giu khoa.
 
         Tra ve (task, duplicate). ``caller`` la assigned_from.
@@ -1391,6 +1434,18 @@ class CenterStore:
         if caller in assignees:
             # Cam tu giao (R3, SUY LUAN).
             raise CenterError(400, "self_assign_forbidden")
+        # (02/12) Truong nhom: viec me chi giao cho dung truong nhom.
+        if leader_account is not None:
+            if not isinstance(leader_account, str) \
+                    or assignees != [leader_account]:
+                raise CenterError(400, "bad_leader_account")
+        # (02/12) Cam long truong nhom: viec con khong co truong nhom.
+        if parent_task_id is not None:
+            if not isinstance(parent_task_id, str) \
+                    or not TASK_ID_RE.match(parent_task_id):
+                raise CenterError(400, "bad_parent_task_id")
+            if leader_account is not None:
+                raise CenterError(400, "nested_leader_forbidden")
         fingerprint = _fingerprint_create(title, body, kind, assignees,
                                           due_at)
         with self._locked():
@@ -1409,6 +1464,10 @@ class CenterStore:
                     old.get("assigned_to"), old.get("due_at"))
                 if old_fp != fingerprint:
                     raise CenterError(409, "client_key_conflict")
+                if (old.get("leader_account") or None) != leader_account \
+                        or (old.get("parent_task_id") or None) \
+                        != parent_task_id:
+                    raise CenterError(409, "client_key_conflict")
                 task_id = row.get("task_id")
                 task = tasks.get(task_id) if task_id else None
                 if task is None:
@@ -1420,6 +1479,31 @@ class CenterStore:
                 if repaired is not None:
                     seq = repaired
                 return task, True
+            # (02/12) Kiem viec me khi tao viec con: me phai ton tai,
+            # caller phai la truong nhom cua me, me chua dong, han
+            # con khong vuot han me, tran MAX_CHILD_TASKS viec con.
+            if parent_task_id is not None:
+                parent = tasks.get(parent_task_id)
+                if parent is None:
+                    raise CenterError(404, "parent_task_not_found")
+                parent = _normalize_task(parent)
+                if parent.get("parent_task_id"):
+                    raise CenterError(400, "nested_leader_forbidden")
+                if parent.get("leader_account") != caller:
+                    raise CenterError(403, "not_parent_leader")
+                if parent.get("status") in TERMINAL_STATUSES:
+                    raise CenterError(409, "parent_task_closed")
+                parent_due = parse_iso_timestamp(parent.get("due_at"))
+                child_due = parse_iso_timestamp(due_at)
+                if parent_due is not None and child_due is not None \
+                        and child_due > parent_due:
+                    raise CenterError(400, "child_due_exceeds_parent")
+                child_count = sum(
+                    1 for item in tasks.values()
+                    if isinstance(item, dict)
+                    and item.get("parent_task_id") == parent_task_id)
+                if child_count >= MAX_CHILD_TASKS:
+                    raise CenterError(400, "child_cap_reached")
             now = now_iso()
             task_id = "t-" + _secrets.token_hex(6)
             task = {
@@ -1441,6 +1525,8 @@ class CenterStore:
                 "seen_at": None,
                 "history": [],
                 "client_key": client_key,
+                "leader_account": leader_account,
+                "parent_task_id": parent_task_id,
             }
             # (1) dong tao viec — seq N, gan dung luc append.
             seq += 1
@@ -1545,6 +1631,8 @@ class CenterStore:
             "seen_at": None,
             "history": [],
             "client_key": client_key,
+            "leader_account": None,
+            "parent_task_id": None,
         }
         seq += 1
         self._append_event_locked(events, seq, {
@@ -2627,13 +2715,34 @@ class CenterStore:
         return rooms
 
     # -- file dinh kem (v0.2.5, Q-C7 — doc 10 §5.7, DESIGN §10) ---------
+    def _file_dirs(self):
+        """(02/12) Cac thu muc kho file theo thu tu uu tien: thu muc
+        nguoi dung chon (file_store_dir) truoc, thu muc mac dinh
+        center/files sau — file cu o duong dan truoc van doc/xoa
+        duoc, file moi ghi vao thu muc dang chon."""
+        dirs = []
+        configured = load_center_config(self.root).get("file_store_dir")
+        if configured:
+            dirs.append(Path(configured))
+        default = self.center_dir / "files"
+        if default not in dirs:
+            dirs.append(default)
+        return dirs
+
+    def _find_file_dir(self, file_id):
+        for directory in self._file_dirs():
+            if (directory / ("%s.meta.json" % file_id)).exists() \
+                    or (directory / file_id).exists():
+                return directory
+        return self._file_dirs()[0]
+
     def file_bytes_path(self, file_id):
         """Duong dan bytes cua file (ten CHI la file_id — ten goc
         KHONG bao gio thanh duong dan, chong path traversal)."""
-        return self.files_dir / file_id
+        return self._find_file_dir(file_id) / file_id
 
     def _file_meta_path(self, file_id):
-        return self.files_dir / ("%s.meta.json" % file_id)
+        return self._find_file_dir(file_id) / ("%s.meta.json" % file_id)
 
     @staticmethod
     def _validate_file_name(file_name):
@@ -2683,10 +2792,18 @@ class CenterStore:
         dung mau file_id; bo qua sidecar + file tmp). Kiem tra nhanh
         moi lan tai len (UCT-09)."""
         total = 0
-        try:
-            entries = list(self.files_dir.iterdir())
-        except OSError:
-            return 0
+        entries = []
+        seen_ids = set()
+        for directory in self._file_dirs():
+            try:
+                found = list(directory.iterdir())
+            except OSError:
+                continue
+            for entry in found:
+                if entry.name in seen_ids:
+                    continue
+                seen_ids.add(entry.name)
+                entries.append(entry)
         for entry in entries:
             if not FILE_ID_RE.match(entry.name):
                 continue
@@ -2701,13 +2818,13 @@ class CenterStore:
         """Luu 1 file dinh kem vao kho. Tra ve metadata dict.
 
         thu tu kiem tra (khong luu gi khi loi): rong -> 400
-        ``empty_file``; qua 50 MB/file -> 413 ``file_too_large``
+        ``empty_file``; qua 200 MB/file -> 413 ``file_too_large``
         (PERMANENT); ten file sai/mau secret -> 400; tong kho day
-        2 GB -> 413 ``store_full`` (RETRYABLE — kho day la tam
+        4 GB -> 413 ``store_full`` (RETRYABLE — kho day la tam
         thoi, don kho xong gui lai duoc). Tu v0.5.0 (SPEC TT19):
         truoc khi quyet 413, neu tong kho >= nguong tu don
         (mac dinh 80%) thi don ngay trong luong nay roi tinh lai
-        tong — chi 413 khi tong + file moi > 2 GB. Ghi bytes
+        tong — chi 413 khi tong + file moi > 4 GB. Ghi bytes
         tmp+rename (600) roi sidecar tmp+rename (600); chi khi ca 2
         xong moi tra ``file_id``. Moi ghi giu ``store.lock`` (tranh
         2 lan tai len cung luc lam lech tong dung luong kho).
@@ -2741,9 +2858,10 @@ class CenterStore:
         # vinh vien (flock lay lan 2 tren fd khac — NS-01).
         config = load_center_config(self.root)
         with self._locked():
-            self.files_dir.mkdir(parents=True, exist_ok=True)
+            write_dir = self._file_dirs()[0]
+            write_dir.mkdir(parents=True, exist_ok=True)
             try:
-                os.chmod(self.files_dir, 0o700)
+                os.chmod(write_dir, 0o700)
             except OSError:
                 pass
             total = self._store_total_bytes_locked()
@@ -2762,8 +2880,8 @@ class CenterStore:
                 total = self._store_total_bytes_locked()
             if total + len(data) > MAX_FILE_STORE_BYTES:
                 raise CenterError(413, "store_full")
-            target = self.file_bytes_path(file_id)
-            tmp_path = self.files_dir / (file_id + ".tmp")
+            target = write_dir / file_id
+            tmp_path = write_dir / (file_id + ".tmp")
             fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
                          0o600)
             try:
@@ -2816,6 +2934,83 @@ class CenterStore:
                 self._mark_file_deleted_locked(file_id)
             return {"deleted_seq": target["seq"]}
 
+    def _file_message_link_locked(self, events, file_id):
+        """Tin nhan gan file_id (seq/msg_id/room/task_id) hoac None."""
+        for row in events:
+            if row.get("kind") != "message":
+                continue
+            record = row.get("record") or {}
+            file_meta = record.get("file")
+            if isinstance(file_meta, dict) \
+                    and file_meta.get("file_id") == file_id:
+                return {"seq": row.get("seq"),
+                        "msg_id": row.get("msg_id"),
+                        "room": record.get("room"),
+                        "task_id": record.get("task_id")
+                        or row.get("task_id")}
+        return None
+
+    def _file_open_task_locked(self, events, tasks, file_id):
+        """task_id dang mo gan voi file, hoac None (02/12: chan xoa
+        file gan viec dang mo, cung luat delete_message)."""
+        link = self._file_message_link_locked(events, file_id)
+        if not link or not link.get("task_id"):
+            return None
+        task = tasks.get(link["task_id"]) or {}
+        if task.get("status") not in TERMINAL_STATUSES:
+            return link["task_id"]
+        return None
+
+    def list_files(self):
+        """(02/12) Liet ke kho file tu sidecar: ten, dung luong,
+        nguoi gui, ngay, phong/tin gan kem, trang thai. Moi nhat
+        truoc. File da xoa van liet ke voi deleted=True."""
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            rows = []
+            entries = []
+            seen_names = set()
+            for directory in self._file_dirs():
+                try:
+                    found = list(directory.iterdir())
+                except OSError:
+                    continue
+                for entry in found:
+                    if entry.name in seen_names:
+                        continue
+                    seen_names.add(entry.name)
+                    entries.append(entry)
+            for path in entries:
+                name = path.name
+                if not name.endswith(".meta.json"):
+                    continue
+                file_id = name[:-len(".meta.json")]
+                if not FILE_ID_RE.match(file_id):
+                    continue
+                meta = _read_json(path)
+                if not isinstance(meta, dict) \
+                        or meta.get("file_id") != file_id:
+                    continue
+                link = self._file_message_link_locked(events, file_id)
+                rows.append({
+                    "file_id": file_id,
+                    "file_name": meta.get("file_name"),
+                    "file_size": meta.get("file_size"),
+                    "uploaded_by": meta.get("uploaded_by"),
+                    "uploaded_at": meta.get("uploaded_at"),
+                    "deleted": bool(meta.get("deleted")),
+                    "room": (link or {}).get("room"),
+                    "msg_id": (link or {}).get("msg_id"),
+                    "seq": (link or {}).get("seq"),
+                    "task_id": (link or {}).get("task_id"),
+                    "open_task_id": self._file_open_task_locked(
+                        events, tasks, file_id),
+                })
+            rows.sort(key=lambda item: item.get("uploaded_at") or "",
+                      reverse=True)
+            return rows
+
     def delete_file_owner(self, file_id):
         if not isinstance(file_id, str) or not FILE_ID_RE.match(file_id):
             raise CenterError(400, "bad_file_id")
@@ -2823,12 +3018,35 @@ class CenterStore:
             if self._read_file_meta_locked(file_id) is None:
                 raise CenterError(404, "file_not_found")
             events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            if self._file_open_task_locked(events, tasks, file_id):
+                raise CenterError(409, "open_task_file")
             current_seq, _floor = self._read_seq_locked(events)
             self._append_event_locked(events, current_seq + 1, {
                 "kind": "file_deleted", "at": now_iso(),
                 "record": {"deleted_file_id": file_id}})
             self._mark_file_deleted_locked(file_id)
             return {"deleted_file_id": file_id}
+
+    def delete_files_owner(self, file_ids):
+        """(02/12) Xoa hang loat: tung file qua delete_file_owner de
+        dau xoa dong bo tung file; file bi chan/khong ton tai duoc
+        ghi rieng, khong dung ca loat."""
+        result = {"deleted": [], "blocked": [], "missing": []}
+        seen = set()
+        for file_id in file_ids or []:
+            if not isinstance(file_id, str) or file_id in seen:
+                continue
+            seen.add(file_id)
+            try:
+                self.delete_file_owner(file_id)
+                result["deleted"].append(file_id)
+            except CenterError as exc:
+                if exc.error == "open_task_file":
+                    result["blocked"].append(file_id)
+                else:
+                    result["missing"].append(file_id)
+        return result
 
     def delete_file(self, file_id):
         """Xoa bytes + sidecar cua 1 file (khi phat hien secret trong
@@ -2907,10 +3125,18 @@ class CenterStore:
         deleted = 0
         kept = 0
         freed = 0
-        try:
-            entries = list(self.files_dir.iterdir())
-        except OSError:
-            return {"deleted": 0, "kept": 0, "freed_bytes": 0}
+        entries = []
+        seen_names = set()
+        for directory in self._file_dirs():
+            try:
+                found = list(directory.iterdir())
+            except OSError:
+                continue
+            for entry in found:
+                if entry.name in seen_names:
+                    continue
+                seen_names.add(entry.name)
+                entries.append(entry)
         for entry in entries:
             if entry.suffix == ".json" and entry.name.endswith(
                     ".meta.json"):
@@ -3384,10 +3610,12 @@ class CenterStore:
             self._write_seq_locked(seq, new_floor)
             files_deleted = 0
             bytes_freed = 0
-            try:
-                entries = list(self.files_dir.iterdir())
-            except OSError:
-                entries = []
+            entries = []
+            for directory in self._file_dirs():
+                try:
+                    entries.extend(directory.iterdir())
+                except OSError:
+                    continue
             file_ids = set()
             for entry in entries:
                 name = entry.name

@@ -473,6 +473,18 @@ def main(argv=None):
                   ", ".join(_assignee_list(assigned_to))))
     out.append("han: %s" % record.get("due_at"))
     out.append("trang thai: %s" % status)
+    # (02/12) Co truong nhom: worker cua truong nhom chia viec con
+    # bang center_leader.create_child_tasks (parent_task_id = viec
+    # nay), xac nhan viec con xong roi bao cao tong len viec me.
+    if record.get("leader_account") == account_id:
+        out.append("TRUONG NHOM: ban la truong nhom cua viec nay — "
+                   "chia viec con cho cac tai khoan con lai bang "
+                   "center_leader.create_child_tasks voi "
+                   "parent_task_id=%s, xac nhan tung viec con xong "
+                   "roi bao cao tong len viec me nay." % task_id)
+    if record.get("parent_task_id"):
+        out.append("viec con cua viec me: %s"
+                   % record.get("parent_task_id"))
     out.append("tao luc: %s | cap nhat: %s"
                % (record.get("created_at"), record.get("updated_at")))
     body = record.get("body") or ""

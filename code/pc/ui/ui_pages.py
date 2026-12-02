@@ -1644,7 +1644,8 @@ def center_fragment_html(tasks, accounts, health, filters,
                        "@</span>")
     chat_lead = (
         '<p class="center-chat-lead"><a href="/?tab=chat">'
-        "Mở khung chat →</a>%s</p>" % chat_badge)
+        "Mở khung chat →</a>%s · "
+        '<a href="/center/files">Kho file →</a></p>' % chat_badge)
     # Nut xoa viec da xong ngay tai danh sach viec (chu nhan yeu cau
     # 02/12/2026): dung lai duong luu tru viec da dong (giu ban luu
     # tru de tra cuu, viec dang mo khong bi cham), chi hien khi co
@@ -2281,7 +2282,7 @@ def center_chat_form_html(csrf_token, room="chung", draft="",
         '<div class="hint hint--mobile-hide">Chỉ gửi tin hỏi (hoi). '
         "Không gửi giao việc hay báo cáo thay tài khoản (F18).</div>"
         '<div class="hint">Đừng tải lên file chứa mật khẩu/mã bí mật. '
-        "Tối đa 50 MB/file.</div>"
+        "Tối đa 200 MB/file.</div>"
         '<div class="hint hint--mobile-hide">Đổi phòng sẽ mất file đã '
         'chọn, chỉ giữ lại chữ đã gõ.</div>'
         "</form>"
@@ -2317,6 +2318,20 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
                             '<input type="checkbox" name="assigned_to" '
                             'value="%s"%s> %s</label>'
                             % (esc(account_id), checked, esc(name)))
+    # (02/12) Chon truong nhom (tuy chon): viec me chi giao cho
+    # truong nhom, truong nhom tu chia viec con va bao cao tong.
+    selected_leader = values.get("leader_account") or ""
+    leader_options = (
+        '<label class="check-item">'
+        '<input type="radio" name="leader_account" value=""%s> '
+        "Không chọn trưởng nhóm</label>"
+        % ("" if selected_leader else " checked"))
+    for account_id, name in assignable:
+        checked = " checked" if account_id == selected_leader else ""
+        leader_options += ('<label class="check-item">'
+                           '<input type="radio" name="leader_account" '
+                           'value="%s"%s> %s</label>'
+                           % (esc(account_id), checked, esc(name)))
     return (
         "<h2>Tạo việc mới</h2>%s"
         '<form method="post" action="/center/tasks">'
@@ -2331,6 +2346,11 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
         '<span class="field-label">Giao cho (chọn 1–5 tài khoản, '
         "bấm để chọn/bỏ chọn)</span>"
         '<div class="check-group">%s</div>'
+        '<span class="field-label">Trưởng nhóm (tùy chọn)</span>'
+        '<div class="check-group">%s</div>'
+        '<div class="notice">Khi chọn trưởng nhóm, việc này chỉ '
+        "giao cho trưởng nhóm; trưởng nhóm sẽ tự chia việc con cho "
+        "các tài khoản còn lại và báo cáo tổng.</div>"
         '<label for="center-due">Hạn xong (bắt buộc)</label>'
         '<input type="datetime-local" id="center-due" name="due_at" '
         'required value="%s">'
@@ -2339,12 +2359,13 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
         "</form>"
     ) % (err, esc(csrf_token), esc(values.get("title", "")),
          esc(values.get("body", "")), kind_options, account_options,
-         esc(values.get("due_at", "")))
+         leader_options, esc(values.get("due_at", "")))
 
 
 def center_task_detail_html(task, messages, account_names, csrf_token,
                             assignable, now, report_match=None,
-                            accounts=None, account_colors=None):
+                            accounts=None, account_colors=None,
+                            children=None):
     """Trang chi tiết việc: toàn văn + history + tin gắn task_id
     (chỉ lịch sử chat, không ô gửi) + nút thao tác theo trạng thái.
 
@@ -2395,6 +2416,39 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
             % esc(account_names.get(account_id, account_id)))
     if person_rows:
         person_rows = ("<h2>Người làm việc</h2>%s" % person_rows)
+    # (02/12) Truong nhom + viec con gom theo parent_task_id.
+    leader_rows = ""
+    if task.get("leader_account"):
+        leader_rows += (
+            '<div class="msg"><div>Trưởng nhóm: %s</div></div>'
+            % esc(account_names.get(task["leader_account"],
+                                    task["leader_account"])))
+    if task.get("parent_task_id"):
+        leader_rows += (
+            '<div class="msg"><div>Việc con của '
+            '<a href="/center/tasks/%s">việc mẹ</a></div></div>'
+            % esc(task["parent_task_id"]))
+    child_rows = ""
+    for child in children or []:
+        child_rows += (
+            '<div class="msg"><div><a href="/center/tasks/%s">%s</a>'
+            " — %s · Giao cho %s</div></div>"
+            % (esc(child.get("task_id") or ""),
+               esc(child.get("title") or ""),
+               esc(CENTER_TASK_STATUS_LABELS.get(
+                   child.get("status") or "",
+                   child.get("status") or "")),
+               esc(", ".join(
+                   account_names.get(a, a)
+                   for a in ([child["assigned_to"]]
+                             if isinstance(child.get("assigned_to"),
+                                           str)
+                             else (child.get("assigned_to")
+                                   or []))))))
+    if child_rows:
+        leader_rows += "<h2>Việc con</h2>%s" % child_rows
+    if leader_rows:
+        person_rows = leader_rows + person_rows
     reported_chip = ""
     if len(assigned) > 1:
         reported_chip = (
@@ -2564,6 +2618,102 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                   body, csrf_token=csrf_token)
 
 
+def center_files_page_html(files, csrf_token, account_names,
+                           query="", uploader="", page=1,
+                           per_page=50, notice=None):
+    """(02/12) Trang kho file: liet ke moi nhat truoc, tim theo
+    ten, loc nguoi gui, xoa tung file/hang loat co xac nhan."""
+    query = query or ""
+    uploader = uploader or ""
+    filtered = []
+    for item in files or []:
+        if query and query.lower() not in \
+                (item.get("file_name") or "").lower():
+            continue
+        if uploader and item.get("uploaded_by") != uploader:
+            continue
+        filtered.append(item)
+    total = len(filtered)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = min(max(1, page), pages)
+    page_rows = filtered[(page - 1) * per_page: page * per_page]
+    uploaders = sorted({item.get("uploaded_by") for item in files or []
+                        if item.get("uploaded_by")})
+    uploader_options = '<option value="">Mọi người gửi</option>'
+    for account_id in uploaders:
+        selected = " selected" if account_id == uploader else ""
+        uploader_options += '<option value="%s"%s>%s</option>' % (
+            esc(account_id), selected,
+            esc(account_names.get(account_id, account_id)))
+    rows = ""
+    for item in page_rows:
+        file_id = item.get("file_id") or ""
+        when = parse_iso_to_epoch(item.get("uploaded_at"))
+        when_text = format_day_time(when) if when is not None else "—"
+        if item.get("deleted"):
+            state = "Đã xóa"
+        elif item.get("open_task_id"):
+            state = "Đang gắn việc đang mở"
+        else:
+            state = "Còn"
+        name_html = esc(item.get("file_name") or file_id)
+        if not item.get("deleted"):
+            name_html = '<a href="/center/files/%s">%s</a>' % (
+                esc(file_id), name_html)
+        delete_cell = ""
+        if not item.get("deleted"):
+            delete_cell = (
+                '<button type="submit" name="delete_one" value="%s">'
+                "Xóa</button>" % esc(file_id))
+        checkbox = ""
+        if not item.get("deleted"):
+            checkbox = ('<input type="checkbox" name="file_ids" '
+                        'value="%s">' % esc(file_id))
+        rows += (
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (checkbox, name_html,
+               esc(human_file_size(item.get("file_size"))),
+               esc(account_names.get(item.get("uploaded_by"),
+                                     item.get("uploaded_by") or "")),
+               esc(when_text), esc(item.get("room") or "—"),
+               esc(state), delete_cell))
+    if not rows:
+        rows = ('<tr><td colspan="8">Chưa có file nào khớp '
+                "bộ lọc.</td></tr>")
+    pager = ""
+    if pages > 1:
+        pager = '<p>Trang %d/%d</p>' % (page, pages)
+    notice_html = ""
+    if notice:
+        notice_html = '<div class="notice">%s</div>' % esc(notice)
+    body = (
+        '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
+        "<h1>Kho file</h1>%s"
+        '<form method="get" action="/center/files">'
+        '<label for="files-q">Tìm theo tên file</label>'
+        '<input type="text" id="files-q" name="q" value="%s">'
+        '<label for="files-uploader">Người gửi</label>'
+        '<select id="files-uploader" name="uploader">%s</select>'
+        '<div class="actions"><button type="submit">Tìm</button>'
+        "</div></form>"
+        '<form method="post" action="/center/files/delete">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        "<table><thead><tr><th></th><th>Tên file</th>"
+        "<th>Dung lượng</th><th>Người gửi</th><th>Ngày gửi</th>"
+        "<th>Phòng</th><th>Trạng thái</th><th></th></tr></thead>"
+        "<tbody>%s</tbody></table>%s"
+        '<label class="check-item"><input type="checkbox" '
+        'name="confirm" value="1"> Tôi xác nhận xóa các file đã '
+        "chọn (xóa không khôi phục được; file gắn việc đang mở "
+        "sẽ bị giữ lại)</label>"
+        '<div class="actions"><button type="submit">'
+        "Xóa các file đã chọn</button></div></form>"
+    ) % (notice_html, esc(query), uploader_options,
+         esc(csrf_token), rows, pager)
+    return layout("Kho file", body, csrf_token=csrf_token)
+
+
 # Nhan tieng Viet cho ngay chay don (center.json: prune_day).
 PRUNE_DAY_LABELS = (
     ("mon", "Thứ hai"),
@@ -2707,16 +2857,31 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
                  % (esc(used_text), esc(free_text), warn))
     else:
         usage = ""
+    file_store_dir_value = ""
+    if isinstance(center_config, dict):
+        file_store_dir_value = center_config.get("file_store_dir") or ""
     file_group = (
         '<h2 id="nhom-file">2. File</h2>'
         "<p>Tối đa %s/file · Kho tổng %s.</p>%s"
         "<p>File nhận qua Telegram tối đa 20 MB do Telegram đặt. "
-        "Bytes file không vào sao lưu hằng ngày — file mất thì gửi "
-        "lại.</p>"
-        "<p>Giới hạn file đợt này chỉ hiển thị, chưa cho sửa trên "
-        "giao diện.</p>"
+        "Bytes file có vào sao lưu hằng ngày cùng dữ liệu trung "
+        "tâm.</p>"
+        '<p><a href="/center/files">Mở kho file</a> để tìm và xóa '
+        "file không cần thiết.</p>"
+        '<form method="post" action="/api/settings/center">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label for="file-store-dir">Thư mục lưu file (đường dẫn '
+        "tuyệt đối trên máy tính; để trống = thư mục mặc định "
+        "center/files)</label>"
+        '<input type="text" id="file-store-dir" '
+        'name="file_store_dir" value="%s">'
+        "<p>File mới lưu vào thư mục đã chọn; file cũ ở thư mục "
+        "trước vẫn xem, tải và xóa được trong kho file.</p>"
+        '<div class="actions"><button type="submit">Lưu thư mục '
+        "lưu file</button></div></form>"
     ) % (esc(human_file_size(MAX_FILE_BYTES)),
-         esc(human_file_size(MAX_FILE_STORE_BYTES)), usage)
+         esc(human_file_size(MAX_FILE_STORE_BYTES)), usage,
+         esc(csrf_token), esc(file_store_dir_value))
 
     # -- Nhóm 3: Việc quá hạn -------------------------------------------
     overdue_group = (

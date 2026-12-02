@@ -817,6 +817,10 @@ class UiApp:
             return self._handle_center_delete_message(request, session)
         if path == "/center/delete-file":
             return self._handle_center_delete_file(request, session)
+        if path == "/center/files":
+            return self._handle_center_files_page(request, session)
+        if path == "/center/files/delete":
+            return self._handle_center_files_delete(request, session)
         if path == "/api/reset-messages-files":
             return self._handle_reset_messages_files(request, session)
         if path == "/api/archive-terminal-tasks":
@@ -2110,6 +2114,57 @@ class UiApp:
             return self._with_security(Response.json(exc.http_status, {"ok": False, "error": exc.error}))
         return self._with_security(Response.json(200, {"ok": True, **result}))
 
+    def _handle_center_files_page(self, request, session):
+        """(02/12) GET /center/files — trang kho file (chi chu nhan
+        dang nhap): liet ke + tim theo ten + loc nguoi gui."""
+        if request.method != "GET":
+            return self._method_not_allowed(session)
+        query_values = request.query.get("q") or []
+        uploader_values = request.query.get("uploader") or []
+        page_values = request.query.get("page") or []
+        notice_values = request.query.get("notice") or []
+        try:
+            page = int(page_values[0]) if page_values else 1
+        except (TypeError, ValueError):
+            page = 1
+        return self._with_security(Response.html(
+            200,
+            ui_pages.center_files_page_html(
+                self._center_store().list_files(),
+                session["csrf_token"],
+                self._center_account_names(),
+                query=query_values[0] if query_values else "",
+                uploader=uploader_values[0] if uploader_values else "",
+                page=page,
+                notice=notice_values[0] if notice_values else None)))
+
+    def _handle_center_files_delete(self, request, session):
+        """(02/12) POST /center/files/delete — xoa tung file
+        (delete_one) hoac hang loat (file_ids) co xac nhan; file
+        gan viec dang mo bi giu lai."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        if request.form_value("confirm") != "1":
+            return self._with_security(Response.redirect(
+                "/center/files?notice=" + quote(
+                    "Chưa tick xác nhận xóa.")))
+        delete_one = request.form_value("delete_one").strip()
+        file_ids = [delete_one] if delete_one \
+            else request.form_values("file_ids")
+        result = self._center_store().delete_files_owner(file_ids)
+        notice = "Đã xóa %d file" % len(result["deleted"])
+        if result["blocked"]:
+            notice += "; giữ lại %d file gắn việc đang mở" \
+                % len(result["blocked"])
+        if result["missing"]:
+            notice += "; %d file không còn tồn tại" \
+                % len(result["missing"])
+        notice += "."
+        return self._with_security(Response.redirect(
+            "/center/files?notice=" + quote(notice)))
+
     def _handle_reset_messages_files(self, request, session):
         if request.method != "POST":
             return self._method_not_allowed(session)
@@ -2288,6 +2343,15 @@ class UiApp:
         if bad:
             return None, ("Tài khoản nhận việc chưa tham gia trung tâm "
                           "hoặc chưa có đủ secret.")
+        # (02/12) Truong nhom: viec me chi giao cho dung truong nhom.
+        leader_account = (values.get("leader_account") or "").strip() \
+            or None
+        if leader_account is not None:
+            if leader_account not in assignable:
+                return None, ("Trưởng nhóm chưa tham gia trung tâm "
+                              "hoặc chưa có đủ secret.")
+            assignees = [leader_account]
+            expanded_all = False
         if not due_raw:
             return None, "Thiếu hạn xong (due_at bắt buộc)."
         due_at = self._parse_center_due(due_raw)
@@ -2301,7 +2365,8 @@ class UiApp:
         try:
             task, _dup = self._center_store().create_task(
                 "owner", title, body, kind, assignees, due_at,
-                secrets.token_hex(16), allow_over_cap=expanded_all)
+                secrets.token_hex(16), allow_over_cap=expanded_all,
+                leader_account=leader_account)
         except center_store.CenterError as exc:
             return None, "Không tạo được việc: %s" % exc.error
         self._audit(request.client_ip, "center_task_create", None, None,
@@ -2317,6 +2382,7 @@ class UiApp:
                   "body": request.form_value("body").strip(),
                   "kind": request.form_value("kind"),
                   "assigned_to": request.form_values("assigned_to"),
+                  "leader_account": request.form_value("leader_account"),
                   "due_at": request.form_value("due_at")}
         task_id, error = self._create_center_task(request, values)
         if error is not None:
@@ -2357,7 +2423,9 @@ class UiApp:
                 report_match=store.task_report_match(task_id),
                 accounts=account_map,
                 account_colors=ui_store.center_chat_colors(
-                    self.root))))
+                    self.root),
+                children=[item for item in store.list_tasks().values()
+                          if item.get("parent_task_id") == task_id])))
 
     def _handle_center_task_status(self, request, session, task_id):
         if request.method != "POST":
@@ -2729,9 +2797,9 @@ class UiApp:
         if exc.error == "empty_file":
             return "File trống — chọn file có nội dung rồi gửi lại."
         if exc.error == "file_too_large":
-            return "File quá 50 MB — chia nhỏ hoặc nén rồi gửi lại."
+            return "File quá 200 MB — chia nhỏ hoặc nén rồi gửi lại."
         if exc.error == "store_full":
-            return ("Kho file đã đầy (2 GB) — dọn kho rồi gửi lại "
+            return ("Kho file đã đầy (4 GB) — dọn kho rồi gửi lại "
                     "(file chưa tải lên được).")
         if exc.error == "bad_file_name":
             return "Tên file không hợp lệ — đổi tên rồi gửi lại."
@@ -3607,6 +3675,8 @@ class UiApp:
         "shared_links_open_to_all": ("Mở Link chung cho mọi tài khoản",
                                      lambda v: ("Mở" if v
                                                 else "Chỉ chủ nhân")),
+        "file_store_dir": ("Thư mục lưu file",
+                           lambda v: v or "Mặc định (center/files)"),
     }
 
     def _handle_settings_center(self, request, session):
@@ -3626,6 +3696,10 @@ class UiApp:
             value = request.form_value(key, None)
             if value is not None and value != "":
                 raw[key] = value
+        # (02/12) Thu muc luu file: rong = mac dinh, van ghi de
+        # chu nhan quay ve mac dinh duoc.
+        if request.form_value("file_store_dir", None) is not None:
+            raw["file_store_dir"] = request.form_value("file_store_dir")
         # Khóa lạ trong form -> từ chối toàn bộ (kể cả khóa của đợt
         # sau chưa thiết kế — tránh ghi lặng lẽ giá trị không ai đọc).
         for key in request.form:
@@ -3633,7 +3707,7 @@ class UiApp:
                 continue
             if key not in ("prune_day", "prune_retention_days",
                            "prune_near_full_pct", "overdue_severe_hours",
-                           "shared_links_open_to_all"):
+                           "shared_links_open_to_all", "file_store_dir"):
                 return self._with_security(Response.text(
                     400, "khóa không hợp lệ: %s" % key))
         updates = {}
@@ -3660,6 +3734,8 @@ class UiApp:
                         400, "giá trị không hợp lệ"))
                 updates["shared_links_open_to_all"] = \
                     raw["shared_links_open_to_all"] == "1"
+            if "file_store_dir" in raw:
+                updates["file_store_dir"] = raw["file_store_dir"]
         except ValueError as exc:
             return self._with_security(Response.text(400, str(exc)))
         clean, error = center_store.validate_center_config_updates(updates)
@@ -3690,6 +3766,8 @@ class UiApp:
             anchor = "#nhom-qua-han"
         elif set(clean) == {"shared_links_open_to_all"}:
             anchor = "#nhom-link-chung"
+        elif set(clean) == {"file_store_dir"}:
+            anchor = "#nhom-file"
         else:
             anchor = "#nhom-don-dep"
         return self._with_security(Response.redirect(
