@@ -94,6 +94,11 @@ def _css_blocks():
     hades = re.search(r'html\[data-theme="hades"\] \{.*?\n\}', css,
                       re.S).group(0)
     rest = css.replace(root, "").replace(hades, "")
+    # (GD1 03/12/2026) Khoi token toi cua theme system cung la khoi
+    # dinh nghia token (lap lai khoi hades duoi media query) — bo
+    # khoi system truoc khi quet mau ghi cung ngoai khoi token.
+    rest = re.sub(r'html\[data-theme="system"\] \{.*?\n  \}', "", rest,
+                  flags=re.S)
     return _parse_tokens(root), _parse_tokens(hades), rest
 
 
@@ -332,7 +337,11 @@ class TestTokens34(unittest.TestCase):
         # (03/12/2026 — thiet ke MuseHub da duyet: them 5 token
         # bo goc/bong mem --radius-sm/md/lg/pill + --shadow-soft,
         # cung khong tinh vao 34 token bang §8.4.)
-        self.assertEqual(len(light), 34 + 4 + 5)
+        # (GD1 03/12/2026: them 10 token cai dat giao dien
+        # --accent-ink/--fs-base/--fs-meta/--gap-section/
+        # --pad-card/--row-h/--sidebar-w/--glass-bg/--glass-blur/
+        # --scrim, cung khong tinh vao 34 token bang §8.4.)
+        self.assertEqual(len(light), 34 + 4 + 5 + 10)
 
     def test_no_grid_or_glow_tokens(self):
         # Q8: lưới/phát sáng BỎ — token --grid/--glow không tồn tại.
@@ -583,12 +592,30 @@ class TestDarkFlat(unittest.TestCase):
                     line)
 
     def test_no_gradient_or_background_image(self):
+        # (GD1 03/12/2026: nen anh preset cung nguon duoc duyet —
+        # background-image chi duoc tro toi /static/bg/<preset>,
+        # van cam gradient CSS va URL ngoai.)
         self.assertEqual(APP_CSS.count("linear-gradient"), 0)
-        self.assertEqual(APP_CSS.count("background-image"), 0)
+        urls = re.findall(r'background-image:\s*url\("([^"]+)"\)',
+                          APP_CSS)
+        self.assertTrue(urls)
+        for url in urls:
+            self.assertTrue(url.startswith("/static/bg/"), url)
 
     def test_no_blur_on_topbar(self):
-        self.assertNotIn("backdrop-filter", APP_CSS)
-        self.assertNotIn("blur(", APP_CSS)
+        # (GD1 03/12/2026: muc kinh duoc duyet cho khung dieu
+        # huong/thanh tren — blur chi qua token --glass-blur va
+        # muc "dac" tat blur; bong bong/the/form/bang khong blur.)
+        self.assertIn("backdrop-filter: blur(var(--glass-blur))",
+                      APP_CSS)
+        self.assertIn('html[data-glass="dac"] { --glass-bg: '
+                      'var(--surface); --glass-blur: 0px; }', APP_CSS)
+        for selector in (".msg", ".card", ".center-chat-form"):
+            block = re.search(re.escape(selector) + r"\s*\{([^}]*)\}",
+                              APP_CSS)
+            if block:
+                self.assertNotIn("backdrop-filter", block.group(1),
+                                 selector)
 
     def test_no_hover_on_primary_action(self):
         # D-Q-V060-45: hover nút chính ĐỂ VÒNG SAU — không làm ở T3k.
@@ -676,14 +703,14 @@ class TestThemeSwitch(T3kUiFixture):
         self.assertEqual(
             json.loads(self.prefs_path().read_text())["theme"], "dark")
         page = self.get("/", session_cookie).body.decode()
-        self.assertIn('<html lang="vi" data-theme="hades">', page)
+        self.assertIn('data-theme="hades"', page)
         settings = self.get("/settings", session_cookie).body.decode()
         self.assertIn('value="dark" checked', settings)
         # Đổi ở 1 "thiết bị" thì thiết bị khác thấy cùng theme sau
         # khi tải lại (cùng file phía máy chủ).
         session2, _csrf2 = self.login()
         page2 = self.get("/", session2).body.decode()
-        self.assertIn('<html lang="vi" data-theme="hades">', page2)
+        self.assertIn('data-theme="hades"', page2)
 
     def test_switch_back_to_light(self):
         session_cookie, csrf = self.login()
@@ -691,7 +718,7 @@ class TestThemeSwitch(T3kUiFixture):
         resp = self.set_theme(session_cookie, csrf, "light")
         self.assertEqual(resp.status, 302)
         page = self.get("/", session_cookie).body.decode()
-        self.assertIn('<html lang="vi" data-theme="light">', page)
+        self.assertIn('data-theme="light"', page)
 
     def test_theme_survives_logout_and_polling(self):
         session_cookie, csrf = self.login()
@@ -701,11 +728,11 @@ class TestThemeSwitch(T3kUiFixture):
             headers={"Cookie": session_cookie}))
         session2, _csrf2 = self.login()
         page = self.get("/", session2).body.decode()
-        self.assertIn('<html lang="vi" data-theme="hades">', page)
+        self.assertIn('data-theme="hades"', page)
         # Fragment polling 5 giây không reset theme.
         self.get("/fragments/dashboard", session2, query={"tab": ["all"]})
         page = self.get("/", session2).body.decode()
-        self.assertIn('<html lang="vi" data-theme="hades">', page)
+        self.assertIn('data-theme="hades"', page)
 
     def test_invalid_theme_rejected_no_write(self):
         session_cookie, csrf = self.login()
@@ -829,7 +856,7 @@ class TestThemeSwitch(T3kUiFixture):
         prefs = ui_store.load_ui_prefs(self.root)
         self.assertTrue(prefs["activity"])
         page = self.get("/", session_cookie).body.decode()
-        self.assertIn('<html lang="vi" data-theme="hades">', page)
+        self.assertIn('data-theme="hades"', page)
 
     def test_missing_or_bad_theme_falls_back_to_light(self):
         session_cookie, csrf = self.login()
@@ -839,7 +866,7 @@ class TestThemeSwitch(T3kUiFixture):
             encoding="utf-8")
         self.assertEqual(ui_store.load_ui_theme(self.root), "light")
         page = self.get("/", session_cookie).body.decode()
-        self.assertIn('<html lang="vi" data-theme="light">', page)
+        self.assertIn('data-theme="light"', page)
         # File JSON hỏng hẳn -> về light + mặc định 13 node, trang 200.
         self.prefs_path().write_text("{hong", encoding="utf-8")
         self.assertEqual(ui_store.load_ui_theme(self.root), "light")
@@ -899,9 +926,12 @@ class TestSizes(unittest.TestCase):
                       APP_CSS)
 
     def test_section_gap_16_only_desktop(self):
+        # (GD1 03/12/2026: khoang cach muc qua token --gap-section,
+        # mac dinh 16px desktop; mobile giu 12px.)
+        self.assertIn("--gap-section: 16px", APP_CSS)
         self.assertIn("@media (min-width: 1000px) {\n"
-                      "  .node, .stats { margin: 16px 0; }\n"
-                      "  .cards { gap: 16px; }", APP_CSS)
+                      "  .node, .stats { margin: var(--gap-section) 0; }\n"
+                      "  .cards { gap: var(--gap-section); }", APP_CSS)
         self.assertIn(".node { margin: 12px 0; }", APP_CSS)
 
     def test_topbar_sticky_only_desktop_no_blur(self):
@@ -910,11 +940,13 @@ class TestSizes(unittest.TestCase):
         # .center-chat-anchor da bo — vien + nut neo theo wrap
         # bang absolute, khong dung sticky nua).
         self.assertEqual(sticky, 2)
+        # (GD1 03/12/2026: nen thanh tren la kinh theo token
+        # --glass-bg thay var(--page); sticky van chi desktop.)
         self.assertIn("@media (min-width: 700px) {\n"
                       "  .topbar {\n"
-                      "    position: sticky; top: 0;"
-                      " background: var(--page); z-index: 5;",
+                      "    position: sticky; top: 0; z-index: 5;",
                       APP_CSS)
+        self.assertIn("background: var(--glass-bg)", APP_CSS)
 
     def test_bubbles_75_desktop_85_below(self):
         self.assertIn(".msg--owner, .msg--account { max-width: 85%;",
@@ -997,7 +1029,11 @@ class TestNoDecisionChange(unittest.TestCase):
         self.assertNotIn("--telegram", dark)
 
     def test_font_and_radius_unchanged(self):
-        self.assertIn("font-size: 18px; line-height: 1.55;", APP_CSS)
+        # (GD1 03/12/2026: co chu qua token --fs-base, mac dinh
+        # van 18px/1.55 nhu truoc.)
+        self.assertIn("--fs-base: 18px", APP_CSS)
+        self.assertIn("font-size: var(--fs-base); line-height: 1.55;",
+                      APP_CSS)
         # (03/12/2026 — bo goc 16px nay la token --radius-md,
         # gia tri khong doi; thiet ke MuseHub da duyet.)
         self.assertIn("--radius-md: 16px;", APP_CSS)
@@ -1005,7 +1041,12 @@ class TestNoDecisionChange(unittest.TestCase):
         self.assertIn("h1 { font-size: 28px;", APP_CSS)
 
     def test_no_auto_theme_by_os_or_time(self):
-        self.assertNotIn("prefers-color-scheme", APP_CSS)
+        # (GD1 03/12/2026: theme "system" duoc duyet — media query
+        # chi ap cho data-theme="system", mac dinh van sang va JS
+        # khong doc prefers-color-scheme de doi theme.)
+        for match in re.finditer(r"@media \(prefers-color-scheme: "
+                                 r"dark\) \{([^}]*)\}", APP_CSS, re.S):
+            self.assertIn('data-theme="system"', match.group(0))
         self.assertNotIn("prefers-color-scheme", APP_JS)
         self.assertNotIn("localStorage", APP_JS)
         # (Link chung 21/11 — A-NS-01: dong assertNotIn

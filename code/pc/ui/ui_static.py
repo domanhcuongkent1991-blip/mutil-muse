@@ -43,6 +43,14 @@ APP_CSS = """
   --radius-sm: 12px; --radius-md: 16px; --radius-lg: 20px;
   --radius-pill: 999px;
   --shadow-soft: 0 2px 10px rgba(41, 40, 39, 0.08);
+  /* Token cai dat giao dien (GD1 03/12/2026): co chu, do gon,
+     kinh, thanh ben, scrim nen anh. Gia tri mac dinh = hien tai. */
+  --accent-ink: #ffffff;
+  --fs-base: 18px; --fs-meta: 15px;
+  --gap-section: 16px; --pad-card: 16px; --row-h: 52px;
+  --sidebar-w: 264px;
+  --glass-bg: rgba(255, 255, 255, 0.94); --glass-blur: 14px;
+  --scrim: rgba(255, 255, 255, 0.6);
 }
 /* Theme toi Hades (v0.6.0, T3k — phong cach C): chi ghi token DOI gia
    tri; token giu nguyen ca 2 theme khong ghi lai (frag-04 §1.1).
@@ -64,7 +72,104 @@ html[data-theme="hades"] {
   --invert-bg: #dbe7ff; --invert-text: #0b1220;
   --danger-text: #0b1220;
   --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --accent-ink: #0b1220;
+  --glass-bg: rgba(13, 21, 48, 0.94);
+  --scrim: rgba(0, 0, 0, 0.6);
 }
+/* Theme tu dong (GD1): khoi token toi lap lai duoi media query cho
+   data-theme="system" — test ghim hai khoi khop nhau tung token. */
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --green: #34d399; --green-bg: rgba(52,211,153,.14);
+    --yellow: #f59e0b; --yellow-bg: rgba(245,158,11,.14);
+    --red: #f87171; --red-bg: rgba(248,113,113,.14);
+    --gray: #7f93c4; --gray-bg: rgba(127,147,196,.14);
+    --blue: #38bdf8; --blue-bg: rgba(56,189,248,.14);
+    --border: #1e2a52; --text: #dbe7ff; --page: #04060f;
+    --surface: #0d1530; --surface2: #111a38;
+    --accent: #38bdf8;
+    --purple-bg: #12204a;
+    --primary-bg: #38bdf8; --primary-text: #0b1220;
+    --secondary-bg: #12204a; --secondary-text: #a5d8ff;
+    --msg-owner-bg: #2a2140; --msg-account-bg: #1b2740;
+    --invert-bg: #dbe7ff; --invert-text: #0b1220;
+    --danger-text: #0b1220;
+    --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.35);
+    --accent-ink: #0b1220;
+    --glass-bg: rgba(13, 21, 48, 0.94);
+    --scrim: rgba(0, 0, 0, 0.6);
+  }
+  html[data-theme="system"] .tab .badge { color: #0b1220; }
+  html[data-theme="system"] .tab.active[data-tab="alerts"] .badge {
+    background: #0b1220; color: var(--red);
+  }
+  html[data-theme="system"] .tab.active[data-tab="alerts"] {
+    color: #0b1220;
+  }
+  html[data-theme="system"] .plat { color: #0b1220; }
+  html[data-theme="system"] .plat.zalo { color: #fff; }
+}
+/* Mau nhan preset (GD1): chi doi --accent + --accent-ink; neo nhan
+   dien (nut chinh, tim tab Trung tam, mau tai khoan/nen tang, do
+   nguy hiem) giu nguyen. Moi preset da do tuong phan >= 4.5:1. */
+html[data-accent="xanh-duong"] { --accent: #1d4ed8; }
+html[data-accent="xanh-ngoc"] { --accent: #115e59; }
+html[data-accent="hong-dam"] { --accent: #be185d; }
+html[data-theme="hades"][data-accent="xanh-duong"] { --accent: #60a5fa; }
+html[data-theme="hades"][data-accent="xanh-ngoc"] { --accent: #2dd4bf; }
+html[data-theme="hades"][data-accent="hong-dam"] { --accent: #f472b6; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"][data-accent="xanh-duong"] { --accent: #60a5fa; }
+  html[data-theme="system"][data-accent="xanh-ngoc"] { --accent: #2dd4bf; }
+  html[data-theme="system"][data-accent="hong-dam"] { --accent: #f472b6; }
+}
+/* Co chu (GD1): 3 nac dong; san 13px cho noi dung chinh giu nguyen
+   o nac nho nhat (meta 13px). */
+html[data-font="nho"] { --fs-base: 16px; --fs-meta: 13px; }
+html[data-font="lon"] { --fs-base: 20px; --fs-meta: 15px; }
+/* Do gon (GD1): chi khoang trang + chieu cao hang; vung bam giu
+   nguyen (nut chinh 52px, nut nho 44px o ca 2 nac). */
+html[data-density="gon"] {
+  --gap-section: 10px; --pad-card: 12px; --row-h: 44px;
+}
+/* Bo goc (GD1): 3 nac dong; --radius-pill giu nguyen. */
+html[data-radius="vuong"] {
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px;
+}
+html[data-radius="tron"] {
+  --radius-sm: 16px; --radius-md: 22px; --radius-lg: 28px;
+}
+/* Muc kinh (GD1): chi khung dieu huong/thanh tren; bong bong, the
+   bao cao, form, bang luon dac o moi nac. */
+html[data-glass="dac"] { --glass-bg: var(--surface); --glass-blur: 0px; }
+html[data-glass="nhe"] {
+  --glass-bg: rgba(255, 255, 255, 0.88); --glass-blur: 18px;
+}
+html[data-theme="hades"][data-glass="nhe"] {
+  --glass-bg: rgba(13, 21, 48, 0.88);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"][data-glass="nhe"] {
+    --glass-bg: rgba(13, 21, 48, 0.88);
+  }
+}
+/* Nen anh preset (GD1): anh cung nguon /static/bg/<preset> (da mo
+   san trong file) + scrim 60% bat buoc khi co nen; chu luon tren
+   be mat dac/kinh dat chuan. */
+html[data-bg]:not([data-bg="none"]) body::before {
+  content: ""; position: fixed; inset: 0; z-index: -2;
+  background-size: cover; background-position: center;
+}
+html[data-bg="be-am"] body::before { background-image: url("/static/bg/be-am"); }
+html[data-bg="xanh-suong"] body::before { background-image: url("/static/bg/xanh-suong"); }
+html[data-bg="dem-sau"] body::before { background-image: url("/static/bg/dem-sau"); }
+html[data-bg="tim-khoi"] body::before { background-image: url("/static/bg/tim-khoi"); }
+html[data-bg]:not([data-bg="none"]) body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: var(--scrim);
+}
+/* Thanh ben thu gon (GD1): chi doi chieu rong cot dieu huong. */
+html[data-sidebar="rail"] { --sidebar-w: 72px; }
 /* Ghi de rieng trong theme toi (frag-04 §2.7 — chu trang tren nen mau
    giu nguyen khong dat o theme toi; khong giai quyet duoc bang doi
    gia tri token). Them 1 quy tac thiet ke §2.7 bo sot: chu tab Canh
@@ -84,7 +189,7 @@ body {
   margin: 0; padding: 0 12px 40px; color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
-  font-size: 18px; line-height: 1.55; background: var(--page);
+  font-size: var(--fs-base); line-height: 1.55; background: var(--page);
 }
 @media (min-width: 700px) {
   body { max-width: 1100px; margin: 0 auto; }
@@ -101,15 +206,33 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 .topbar {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   border-bottom: 1px solid var(--border); padding: 12px 0;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
 }
 @media (min-width: 700px) {
   .topbar {
-    position: sticky; top: 0; background: var(--page); z-index: 5;
+    position: sticky; top: 0; z-index: 5;
   }
 }
-.topbar .fresh { color: var(--gray); font-size: 15px; }
+.topbar .fresh { color: var(--gray); font-size: var(--fs-meta); }
+.topbar-title {
+  font-size: 20px; font-weight: 500; margin: 0; flex: 0 1 auto;
+}
+/* Nut thu/mo thanh ben (GD1): 44x44 o dau thanh tren, vi tri co
+   dinh; an o tablet (luon dang bieu tuong) va mobile (thanh day). */
+.sidebar-toggle { display: inline-flex; margin: 0; }
+.sidebar-toggle-btn {
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  padding: 0; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 20px; cursor: pointer;
+}
+@media (max-width: 1099px) {
+  .sidebar-toggle { display: none; }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Nut chuyen sang/toi tren topbar (03/12/2026): 2 nut chu
    "Sáng"/"Tối", vung bam >= 44px, trang thai hien tai noi bang
    nen chinh; form POST thuong, khong handler inline. */
@@ -156,50 +279,114 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
   border: 1px dashed var(--border); padding: 12px; margin: 12px 0;
   border-radius: var(--radius-sm); background: var(--surface); font-size: 16px;
 }
-/* --- Tab (V2 §1): link render phía máy chủ; dưới màn hình điện thoại,
-   trên màn hình máy tính. --- */
+/* --- Thanh ben dieu huong (GD1 03/12/2026 — thay thanh tab ngang):
+   desktop 264px nhom Dieu hanh/Kenh/Quan tri, thu gon 72px bang
+   khoa sidebar; tablet 721-1099px luon dang bieu tuong 72px;
+   mobile <=720px an thanh ben, dung thanh day 5 muc (.bottomnav).
+   Cung mot DOM (link may chu render), thu/mo chi doi CSS theo
+   data-sidebar nen hop dong DOM/JS chat khong doi. --- */
 .tabs {
-  display: flex; gap: 6px; background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius-md); padding: 6px; margin: 12px 0;
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border-right: 1px solid var(--border);
+  padding: 14px 10px; margin: 0;
 }
-.tab {
-  flex: 1; display: flex; align-items: center; justify-content: center;
-  gap: 6px; min-height: 54px; padding: 8px 6px; border-radius: var(--radius-sm);
-  font-size: 18px; font-weight: 700; color: var(--text);
-  text-decoration: none; text-align: center;
+.side-group {
+  font-size: 13px; font-weight: 700; color: var(--gray);
+  text-transform: uppercase; letter-spacing: 0.04em;
+  margin: 14px 8px 4px;
+}
+.side-group:first-child { margin-top: 0; }
+.tab, .side-link {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 48px; padding: 8px 10px; border-radius: var(--radius-sm);
+  border-left: 3px solid transparent;
+  font-size: 17px; font-weight: 500; color: var(--text);
+  text-decoration: none; position: relative;
+}
+.tab-icon { flex: 0 0 auto; display: inline-flex; }
+.tab-label { flex: 1; min-width: 0; }
+.tab.active, .side-link.is-active {
+  border-left-color: var(--accent); font-weight: 700;
 }
 .tab.active[data-tab="all"] { background: var(--invert-bg); color: var(--invert-text); }
+.tab.active[data-tab="chat"] { background: var(--purple-bg); }
 .tab.active[data-tab="zalo"] { background: var(--zalo); color: #fff; }
 .tab.active[data-tab="telegram"] { background: var(--telegram); color: #0b1220; }
 .tab.active[data-tab="alerts"] { background: var(--red); color: #fff; }
 .tab.active[data-tab="center"] { background: var(--purple); color: #fff; }
-.tab .badge {
+.side-link.is-active { background: var(--purple-bg); }
+.tab .badge, .side-link .badge {
   background: var(--red); color: #fff; border-radius: var(--radius-pill);
   font-size: 14px; font-weight: 800; padding: 2px 9px; line-height: 1.4;
 }
 .tab.active[data-tab="alerts"] .badge { background: #fff; color: var(--red); }
-@media (max-width: 699px) {
-  body.has-tabs { padding-bottom: 130px; }
+.bottomnav { display: none; }
+@media (min-width: 721px) {
+  body.has-tabs, body.has-sidebar {
+    margin-left: var(--sidebar-w); margin-right: auto;
+  }
   .tabs {
-    position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 10;
-    margin: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-    gap: 4px; padding: 6px 4px;
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 6;
+    width: var(--sidebar-w); overflow-y: auto;
   }
-  /* 6 tab tren man 360px (T3i v0.6.0 — them tab Chat): chu 12px,
-     nhan dai ("Trung tam", "Telegram") co the xuong 2 dong trong
-     tab; thanh tab van nam gon trong dem chan 130px, khong che
-     noi dung (nhu quy tac cu o 5 tab). */
-  .tab {
-    min-width: 0; padding: 8px 2px; font-size: 12px; font-weight: 700;
+}
+@media (min-width: 1100px) {
+  html[data-sidebar="rail"] .side-group,
+  html[data-sidebar="rail"] .tab-label { display: none; }
+  html[data-sidebar="rail"] .tab,
+  html[data-sidebar="rail"] .side-link {
+    justify-content: center; padding: 8px 4px;
   }
-  .tab .badge { font-size: 12px; padding: 1px 6px; }
+  html[data-sidebar="rail"] .tab .badge {
+    position: absolute; top: 2px; right: 2px;
+    font-size: 11px; padding: 0 5px;
+  }
+}
+@media (min-width: 721px) and (max-width: 1099px) {
+  html { --sidebar-w: 72px; }
+  .side-group, .tab-label { display: none; }
+  .tab, .side-link { justify-content: center; padding: 8px 4px; }
+  .tab .badge {
+    position: absolute; top: 2px; right: 2px;
+    font-size: 11px; padding: 0 5px;
+  }
+}
+@media (max-width: 720px) {
+  body.has-tabs, body.has-sidebar {
+    padding-bottom: calc(130px + env(safe-area-inset-bottom));
+  }
+  .tabs { display: none; }
+  .bottomnav {
+    display: flex; position: fixed; left: 10px; right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 10;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 6px 4px; gap: 4px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+  .bottom-link {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+    min-height: 52px; padding: 6px 2px; border-radius: var(--radius-sm);
+    font-size: 12px; font-weight: 700; color: var(--text);
+    text-decoration: none; position: relative; text-align: center;
+  }
+  .bottom-link.is-active { background: var(--purple-bg); }
+  .bottom-link .badge {
+    position: absolute; top: 2px; right: 6px;
+    background: var(--red); color: #fff;
+    border-radius: var(--radius-pill);
+    font-size: 11px; font-weight: 800; padding: 0 6px; line-height: 1.5;
+  }
 }
 /* --- Node bat/tat (T3, v0.2.3): tieu de node + nut chevron (form
    POST thuong) + dong tom tat khi node dong. --- */
 .node { margin: 12px 0; }
 @media (min-width: 1000px) {
-  .node, .stats { margin: 16px 0; }
-  .cards { gap: 16px; }
+  .node, .stats { margin: var(--gap-section) 0; }
+  .cards { gap: var(--gap-section); }
 }
 .node-head {
   display: flex; align-items: center; gap: 8px; margin: 16px 0 8px;
@@ -241,7 +428,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 }
 .card {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: 16px;
+  border-radius: var(--radius-lg); padding: var(--pad-card);
   box-shadow: var(--shadow-soft);
 }
 .card[data-platform="zalo"] { border-left: 8px solid var(--zalo); }
@@ -1574,6 +1761,25 @@ APP_JS = """
           if (copied) { copied.value = "1"; }
         });
       });
+      // Form doi giao dien/thanh ben (GD1): tai lai trang sau POST
+      // se mat chu dang go do neu khong chep nhap — chep textarea
+      // + phong hien tai vao truong an nhu form doi phong; server
+      // chi luu nhap khi draft_copied = "1".
+      document.querySelectorAll(".prefs-draft-form")
+        .forEach(function (form) {
+          form.addEventListener("submit", function () {
+            var draft = form.querySelector('input[name="draft"]');
+            var copied = form.querySelector(
+              'input[name="draft_copied"]');
+            var room = form.querySelector('input[name="room"]');
+            var chatForm = document.querySelector(".center-chat-form");
+            var roomInput = chatForm ? chatForm.querySelector(
+              'input[name="room"]') : null;
+            if (draft) { draft.value = chatBody.value; }
+            if (copied) { copied.value = "1"; }
+            if (room && roomInput) { room.value = roomInput.value; }
+          });
+        });
       // Enter gui tin (v0.6.0, T3i — van de 5): keydown trong
       // DOMContentLoaded, sau doan chep ban nhap (T3c). Enter gui,
       // Shift+Enter xuong dong, bo qua khi isComposing (dang go
@@ -1734,3 +1940,14 @@ APP_JS = """
   });
 })();
 """
+
+# Anh nen preset (GD1 03/12/2026): 4 preset WebP da mo san trong
+# file (gradient mo, moi file < 1 KB), phuc vu cung nguon qua route
+# /static/bg/<preset> (thoa img-src 'self', khong noi CSP). Chi tai
+# preset dang chon; scrim 60% o CSS la bat buoc khi co nen.
+BG_IMAGES_B64 = {
+    "be-am": "UklGRjwDAABXRUJQVlA4IDADAABQJQCdASrgAQ4BPp1OpE4lpCOiICgAsBOJaW7hJ1gVl1uC0h/Pp0awSVy52l3gC1WoQXaVAsl2vaH2yciII7we9sxl4lYBS3rO7UkwSy+kdd1rzMQ6y31MUitIlgK92ygji8vQ678ZO8fBBNCO0qBksigv7L6W4k825UuUUT0qBoqnGu/GT3t+yabdtKnFpjx1tjiHWDsPkwQOOBAPfxLxDrJryBAfqdKhafueTyKybbAOSfp7ZOW9hBgpb2j9EeEFRhvODzZmEv8d7R+iPXfMuhLT8UHPuCynV97R+iKz2GmyXj72Y7V3nqKnhzzJdrxcs795l0rAVZNpPh+GLJdsFOQp9yMRW8Q6xeaiv7mt33OAVMp2gj1Y6qwfxvaVarGfBFToPQwdvL2y6e2TkYqyVigAAP7nELoeMbQjEGhgrsOjYxM8hFLXZuclDEzAR0rw+aoccUkrDxdcGRaVc8oyyRj32FCySp6E8JHd1f5LyInlEascwuoYiBWga1h/wM1qe7kTj9NUrCHh/EAu2NHCTI1/DeIXIa+kCr8FYFNxE6RSQ4n/fsk/2f+9czvHDGBQml+UPOnYRzdbyDHim60fJYQI/lxCR3/X/njJsiaEEfvWg6i5dh1CGCNXnhJlnXWpqQmyGIae3lJTym7NRu/sihLliD1r6l95efCCxt97hjIE7Omw/QqoQaEiP/PK+SJ2mANh2UxalvnN+xuqfFCXxPOVQOShoGsVKp2zt5kRvJ4stJ/Mlo/WTnaoPjzpqtENWgGraS6t9ilSAcB6TCMtkrOSfHXs/WSNvlw+IVBEmJ98xbZkfBvhOROELEGD9rDOY2qfsyNhvwbIQ/6ckBRkLHcASlV76mPCyQbX8W2g1kdJcGaHoJrBVr8ueQICGT2AnUeRZDYWzOK+pW/f6LiWJc+8/f7B8j6ZMq8T78u9RQRlJJeBAROEoJ9pEQQYqljMo97sCfrFz0premTz8fsWL05Cht4SLbxsdyqKCglZ91zgseqPi1cFLSeblOV/dgi+eCVuEOQYATyHynx2bDQMClecvjQQ44bu0bFEuK4Cy5SJA0GuVt3ogsBg3AkAAAA=",
+    "xanh-suong": "UklGRtwCAABXRUJQVlA4INACAAAQJQCdASrgAQ4BPp1OpE4lpCOiICgAsBOJaW7hKO8AtMJ53f3ArPu/6APFATGx6ABarUILtKgWS7Xi5OQ+C8eZ5ShafioomT4IuKG1CDHmuFkQTCXeu9j64g/wZvtszIQfEvH3tH9tm0bhvHBjAk5D391NDd56hAWZ6VOLWppkBo7xDrB0r5D32yckB+GPZ3nqKn7zopdrxcnIfI0fojrJrq7T0NubXi5W77z1FT92PLU2WVYJhLtLZtRf/+bPGO25tePzqS7eNo/RHWSJ/97t7S7PMmI7WTbYCof7uLS7YrAKFe/xHiHWW+p8ANubYCdFT7g0VP3nqKG0wxdjlNmWp0eNo/RHWDnybc2vNI5f3mX7bNo/QhKFfIWu9d6scvjit2Jr0N3mWl2vNI8Qr5x8AAD+3LRPdxnjF9WGMxh6lD1izpxw6suST8zY7MG1A9/lXK1rCFGhnkMt4awDm0ZIrpy9zsFYSBMP/T8M3Cay/QzaARFlrVgLJuzLljGu5ljseJU7BgUbAsc228FopqqJSRX4jgCQ4ev/fsy6plAlyMGZYmmyBBKUOY2RolB5X2Ff8UIjiInbonLlhQABzIpS44KAG6sL8eW9XHVhBBk7Bwm0sxU5xNn+G/N+287EYg+dfxtX+Lddrakhn3RSmIoBYTWWx0g3RAP70Qmqcyt0ckmZhLIws8wQJY4kcaubOqKoAnHpnvVRL0aAmyPdqULAHDKCCEv0EUDZ3j2Zv+SPWnpzZQ7nttU+zzLkcvnarsqez/FRTyU9H2eHTodX08hLgXxvm9k0bEwj79mOMpUkP/BCJWwfsDm6YzXKipYO0pHImZ/f2vK6tO7tAojQo15MrYmoQLXjZ/SCRcDmEBYshuDq/JBnrNNC6yMlmqLox+SfX4W5pcAjCkRFV1/LpfsyNO3B1cyRSHCCfTGLDLGIRarBSFkFNys/J5QC3bgQAAA=",
+    "dem-sau": "UklGRmICAABXRUJQVlA4IFYCAACQIgCdASrgAQ4BPp1OpE4lpCOiICgAsBOJaW7hOs8A8NQ0v7780TgNSfpd4AnsA99snIe+2TkPfbJy57Nub2KWl0uihcUwl2rcFku14uWVcUw8BkmDbm14uTkPf3NnZa9mlLtKgWS7Xi5ZVxTCYKWpsnIiB6ES5ZVxTQkEDi5OQ/uNKgWoS4NCQUtTZOQ+A/S7Xi5OXQRb+B77ZOuwj3k5D3+H70OeTkPfbmX6fuZy57RXv09vZlK1qU03/4MUw64bxcnq7lwmtTfg+jMfv8XJyHxkR4kcPm4/vZjD2APf4futagQc9oxk+B23NuQ0foCMKYHPaMZPezbm14zvEOYS71yx3iHMJdpUDRU/ctkx4f9EKfcFku15o/xUgEAA/uyvvBtRafO3imTLmWuTC1WB0HXJFWW9cPOPl8AfE+KNRrnAoGcT7uKAWKjRwAFQduMrIoGZ7tSx62C1281XiG1hIYEFziNYeOC0m2yYfYn1Siah46QW76FFLDU6X0+uh0GkpNP4ylKGODU9WJ0Sw3+sIFHA4SEXhnhPN8ADoRpgky0ZTJf0z4eQV5tzkJdJMbn6k72eNxyrm5432r4W5z1TDgNyJFcQJAmDDtXINwi3twBm/tKe/Pu3DwM5pX6pAiu0IDzjpDgjcZRYzalLH3vntge/YuknBYV50LbLWApra45/R5FLCHBoXdRdhvJeFtPUf+xLXiQOeT4TrGno64KlwNt6y3TReMkg6vpewD25syag290FDD0HaE4jBdHOl3IFryJEDQ8aJk+fmuaGgTPqnqHhwU4A",
+    "tim-khoi": "UklGRsICAABXRUJQVlA4ILYCAADwIwCdASrgAQ4BPp1OpE4lpCOiICgAsBOJaW7hMo8A/4FourFo4WCO/N0Om5fmPQAJ7APfbJyHvtk5D32ycibS8AwsDc444gnLoo1S9d3BOW9hBd1v8FnZcPJ6gHcog4IJh3z/fxAKQS5ZVgq6peu7rcnBFbk3i5OQ/eoNFT95ngBUqdMb74BILM5c97fwP5KG0CyXcdd69np/BBWTXkB/czkPkLYKQ4gnq7z0gDew2/cXzreNmeT42jcN4uTor+tvbLOzszyp9wWU//fxHL4S5ZYnvUp0XjN7S6b8B53vXeopn4cPiXbBx0XFC4pom+Pok9tLteV6zv3mXSru+2zaJcXjN7Sp2oqZ2eahLhbYRbzR+0qdqKn3dupceNR8RNKgVrfRl6io0AD+m5nwb2z8PdC1FoP9EhwbDKLsGkG+e4W7Z4DELqrrnwrs7DFPB6AzfRRN1K0BGRhJ9P8YFKAA81vZMOII/r/gsCy9Xw7Sx83A9ifP7RQW6zhNpiBZA3+0RoWGpSiBS69rplTTVx0HgMtVCRkkkuBwRi6SvTXcxqw75t2pafpm/GbdiNTNwfHoZAE9vRff45n0MrrajLA5vOPhe51iejnFmQSlWeBFKdZccWG3he51bCWBDvMcRly69JbdLjHiXyGSnAs62iuwGfPno+vowOIdYyifCalWPJsczG6BvP+JhRWMIB/WhYk7dngFGZz5Aujufzx8zCWZ7KvHyLwlNlbHQrJftgSU+TqnBi95+KdTdbRR/3p+NfuM4lYDiv4eddbh7QM4dq2KGXXTdUrJyWjhtLixiwWAK2qJYv6qzW9pSYIUyiiNGfBkV9/DfEFxM3QiVApeFS7lXsqhmL1oZYk2/vsYoI3jMCc8KbLEeV8QFTEk2Jsfu52Vh9pDDvmIiF7gDcWG/1SbvIy7ARAA",
+}

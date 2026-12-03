@@ -41,11 +41,11 @@ from pc.ui.ui_pages import (  # noqa: E402
     node_toggle_form_html,
 )
 
-# So do that tu code (xem docstring module): tab 68px + bottom 10px.
-TAB_HEIGHT_PX = 68
+# So do that tu code: thanh day GD1 cao 66px + bottom 10px.
+TAB_HEIGHT_PX = 66
 TAB_BOTTOM_PX = 10
-TAB_ZONE_PX = TAB_HEIGHT_PX + TAB_BOTTOM_PX  # 78px day viewport.
-FORM_BOTTOM_PX = 90  # Con so chot: 78 + khe 12px.
+TAB_ZONE_PX = TAB_HEIGHT_PX + TAB_BOTTOM_PX  # 76px day viewport.
+FORM_BOTTOM_PX = 90  # Con so chot: 76 + khe 14px.
 BODY_BOTTOM_PADDING_PX = 130
 
 
@@ -118,41 +118,47 @@ class TestChatFormBottomOffset(unittest.TestCase):
             "thiếu override mobile .center-chat-form { bottom: 90px; }")
 
     def test_tab_height_derived_from_css_is_68px(self):
-        # Cao tab = .tab min-height 54 + padding doc .tabs 6x2 +
-        # vien 1x2 = 68 — khop so do PC (rect cao 68px), khong phai
-        # so chep tu bao cao.
-        # GC-03 (audit đợt A 21/11): phép suy ra 68px phụ thuộc ngầm
-        # vào box-sizing: border-box — nếu rule này đổi, tab thành
-        # 84px và khe 90px chỉ còn 6px. Ghim rõ ràng ở đây.
+        # (GD1 03/12/2026) Cao thanh day = .bottom-link min-height
+        # 52 + padding doc .bottomnav 6x2 + vien 1x2 = 66.
         star = _css_block(APP_CSS, "*")
         self.assertIn("box-sizing: border-box", star)
-        tab = _css_block(APP_CSS, ".tab")
-        tabs = _css_block(APP_CSS, ".tabs")
-        self.assertEqual(_px(tab, "min-height"), 54)
-        self.assertEqual(_px(tabs, "padding"), 6)
-        border = re.search(r"border:\s*1px", tabs)
-        self.assertIsNotNone(border, ".tabs phải có viền 1px")
-        height = 54 + 2 * 6 + 2 * 1
+        link = _css_block(APP_CSS, ".bottom-link")
+        nav = ""
+        for b in _media_blocks(APP_CSS, "max-width: 720px"):
+            nav = _css_block(b, ".bottomnav")
+            if nav:
+                break
+        self.assertEqual(_px(link, "min-height"), 52)
+        self.assertEqual(_px(nav, "padding"), 6)
+        border = re.search(r"border:\s*1px", nav)
+        self.assertIsNotNone(border, ".bottomnav phải có viền 1px")
+        height = 52 + 2 * 6 + 2 * 1
         self.assertEqual(height, TAB_HEIGHT_PX)
 
     def test_mobile_tab_is_fixed_bottom_10_z10(self):
-        blocks = _media_blocks(APP_CSS, "max-width: 699px")
+        # (GD1 03/12/2026) Thanh day .bottomnav co dinh o mobile
+        # <=720px thay thanh tab cu.
+        blocks = _media_blocks(APP_CSS, "max-width: 720px")
         tabs_block = ""
         for b in blocks:
-            tabs_block = _css_block(b, ".tabs")
+            tabs_block = _css_block(b, ".bottomnav")
             if tabs_block:
                 break
-        self.assertTrue(tabs_block, "không tìm thấy .tabs mobile")
+        self.assertTrue(tabs_block, "không tìm thấy .bottomnav mobile")
         self.assertIn("position: fixed", tabs_block)
-        self.assertEqual(_px(tabs_block, "bottom"), TAB_BOTTOM_PX)
+        # bottom: calc(10px + env(safe-area-inset-bottom)) (GD1).
+        bottom_match = re.search(r"bottom:\s*calc\((\d+)px",
+                                 tabs_block)
+        self.assertIsNotNone(bottom_match)
+        self.assertEqual(int(bottom_match.group(1)), TAB_BOTTOM_PX)
         self.assertIn("z-index: 10", tabs_block)
 
     def test_clearance_gap_is_12px(self):
-        # Form day 90px > vung tab 78px (10 + 68): nut "Gửi" o day
-        # form nam tren mep tren tab 12px, khong bi che nua.
-        self.assertEqual(TAB_ZONE_PX, 78)
+        # Form day 90px > vung thanh day 76px (10 + 66): nut "Gửi"
+        # o day form nam tren mep tren thanh day 14px.
+        self.assertEqual(TAB_ZONE_PX, 76)
         self.assertGreater(FORM_BOTTOM_PX, TAB_ZONE_PX)
-        self.assertEqual(FORM_BOTTOM_PX - TAB_ZONE_PX, 12)
+        self.assertEqual(FORM_BOTTOM_PX - TAB_ZONE_PX, 14)
 
     def test_send_button_hit_area_at_least_40px(self):
         # Skill uxui-pro-max / accessibility-testing: vung bam >= 40px.
@@ -209,15 +215,19 @@ class TestCloseButtonNotCovered(unittest.TestCase):
         # Trang chinh mobile: padding-bottom 130px > vung tab 78px
         # nen khi cuon het co, phan tu in-flow cuoi cung van cach
         # mep tren tab 52px (130 - 78) — nut "▾ Đóng" khong bi che.
-        blocks = _media_blocks(APP_CSS, "max-width: 699px")
+        blocks = _media_blocks(APP_CSS, "max-width: 720px")
         padding = None
         for b in blocks:
-            body_block = _css_block(b, "body.has-tabs")
-            if body_block:
-                padding = _px(body_block, "padding-bottom")
+            # (GD1) selector gop "body.has-tabs, body.has-sidebar"
+            # + padding-bottom: calc(130px + env(...)).
+            match = re.search(
+                r"body\.has-tabs[^}]*padding-bottom:\s*calc\((\d+)px",
+                b)
+            if match:
+                padding = int(match.group(1))
         self.assertEqual(padding, BODY_BOTTOM_PADDING_PX)
         self.assertGreater(padding, TAB_ZONE_PX)
-        self.assertEqual(padding - TAB_ZONE_PX, 52)
+        self.assertEqual(padding - TAB_ZONE_PX, 54)
 
     def test_dashboard_page_uses_has_tabs_body_class(self):
         # Ca tab Tất cả lan Cảnh báo deu la trang chinh nay (/?tab=...)
