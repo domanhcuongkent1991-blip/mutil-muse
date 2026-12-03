@@ -33,6 +33,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -238,6 +239,46 @@ def _security_headers():
     }
 
 
+def _safe_internal_next(value):
+    """Duong quay lai noi bo an toan cho redirect sau POST.
+
+    Chi nhan path noi bo bat dau bang "/" (giu nguyen query,
+    vd "/?tab=chat&room=chung"); tu choi "//", "/\\" va moi
+    dau gach nguoc/khoang trang/ky tu dieu khien de trinh
+    duyet khong chuan hoa thanh dia chi ngoai (open redirect).
+    Gia tri khong hop le -> "" (noi goi tu chon duong du phong).
+    """
+    if not isinstance(value, str) or not value:
+        return ""
+    if not value.startswith("/") or value.startswith("//"):
+        return ""
+    for char in value:
+        if char == "\\" or ord(char) < 32 or char == " ":
+            return ""
+    return value
+
+
+def _request_url(request):
+    """URL noi bo (path + query) cua request dang xu ly.
+
+    Dung de gan truong an ``next`` vao form chuyen sang/toi
+    tren topbar (tang response ghi lai form): quay lai dung
+    trang + tab dang mo sau khi doi theme, khong phu thuoc
+    Referer (header bao mat dat Referrer-Policy: no-referrer
+    nen trinh duyet that khong gui Referer). Query giu nguyen
+    qua urlencode doseq (tab, room, bo loc...).
+    """
+    path = _safe_internal_next(getattr(request, "path", "") or "")
+    if not path:
+        return "/"
+    query = getattr(request, "query", None) or {}
+    if query:
+        encoded = urlencode(query, doseq=True)
+        if encoded:
+            return path + "?" + encoded
+    return path
+
+
 def _safe_compare(left, right):
     """So sánh chuỗi hằng thời gian, an toàn với chuỗi non-ASCII.
 
@@ -277,6 +318,12 @@ class UiApp:
         self.receiver_status_fn = (
             receiver_status_fn or self._default_receiver_status)
         self._confirm_tokens = {}
+        # URL request dang xu ly, rieng tung luong (may chu
+        # ThreadingHTTPServer dung chung 1 UiApp): tang response
+        # doc de gan ``next`` vao form chuyen sang/toi. Khong
+        # luu tren self thuong de 2 request dong thoi khong de
+        # URL cua nhau.
+        self._request_local = threading.local()
         # Sweep hết hạn lúc khởi động (doc 09 §4.2): luồng quá 72h
         # không tiến triển được ghi nhận expired + xóa. Best-effort:
         # lỗi không được chặn UI khởi động.
@@ -537,6 +584,31 @@ class UiApp:
         else:
             body = body.replace(dark_on, dark_off)
             body = body.replace(light_off, light_on)
+        # Gan duong quay lai vao form chuyen sang/toi tren
+        # topbar (sua loi 03/12/2026: bam Sang/Toi o tab Chat
+        # roi ve tab Tat ca). Layout khong biet URL hien tai
+        # va duong du phong theo Referer khong chay tren trinh
+        # duyet that vi header bao mat dat Referrer-Policy:
+        # no-referrer (trinh duyet khong gui Referer) — tang
+        # response nay biet URL request (rieng tung luong) nen
+        # chen truong an ``next`` = path+query hien tai vao
+        # dung form theme-toggle; handler chi nhan duong noi
+        # bo qua _safe_internal_next. Khong doi Referrer-Policy.
+        current_url = _safe_internal_next(
+            getattr(self._request_local, "url", "") or "")
+        if current_url:
+            form_marker = b'<form class="theme-toggle"'
+            form_at = body.find(form_marker)
+            action_marker = (b'<input type="hidden" name="action" '
+                             b'value="set-theme">')
+            action_at = body.find(action_marker, form_at) \
+                if form_at >= 0 else -1
+            if action_at >= 0:
+                insert_at = action_at + len(action_marker)
+                next_input = (
+                    '<input type="hidden" name="next" value="%s">'
+                    % ui_pages.esc(current_url)).encode("utf-8")
+                body = body[:insert_at] + next_input + body[insert_at:]
         response.body = body
         return response
 
@@ -777,6 +849,7 @@ class UiApp:
 
     def handle(self, request):
         """Điều phối request -> Response (luôn gắn header bảo mật)."""
+        self._request_local.url = _request_url(request)
         path = request.path
         if path == "/static/app.css" and request.method == "GET":
             return self._with_security(Response(
@@ -4079,22 +4152,31 @@ class UiApp:
                     "state": request.form_value("state"),
                     "next": request.form_value("next")}
         action = data.get("action") or ""
-        next_url = data.get("next") or ""
-        if not next_url.startswith("/") or next_url.startswith("//"):
-            # Nut chuyen sang/toi tren topbar (03/12/2026) khong
-            # mang next (layout khong biet URL hien tai): quay lai
-            # dung trang dang dung theo Referer cung nguon, chi
-            # lay path+query noi bo; khong co Referer hop le thi
-            # ve trang chu nhu cu.
-            next_url = "/"
+        # Duong quay lai sau POST: uu tien truong ``next`` noi
+        # bo (form chuyen sang/toi tren topbar duoc tang
+        # response gan ``next`` = path+query hien tai, vd
+        # "/?tab=chat&room=chung", nen doi theme giu nguyen
+        # tab dang mo). Du phong theo Referer cung nguon chi
+        # la luoi phu: header bao mat dat Referrer-Policy:
+        # no-referrer nen trinh duyet that thuong khong gui
+        # Referer (nguyen nhan loi roi tab 03/12/2026). Moi
+        # duong deu qua _safe_internal_next (chi path noi bo,
+        # giu query); khong co duong hop le thi ve trang chu.
+        next_url = _safe_internal_next(data.get("next") or "")
+        if not next_url:
             referer = request.headers.get("referer", "")
             if referer:
                 parts = urlsplit(referer)
-                if parts.path.startswith("/") \
-                        and not parts.path.startswith("//"):
-                    next_url = parts.path
+                host = request.headers.get("host", "")
+                if parts.scheme in ("http", "https", "") and (
+                        not parts.netloc
+                        or parts.netloc.lower() == host.lower()):
+                    candidate = parts.path
                     if parts.query:
-                        next_url += "?" + parts.query
+                        candidate += "?" + parts.query
+                    next_url = _safe_internal_next(candidate)
+        if not next_url:
+            next_url = "/"
         if action == "set-theme":
             # Công tắc theme (v0.6.0, T3k — frag-04 §3.3): chỉ nhận
             # "light"/"dark" (POST theme=hades KHÔNG hợp lệ); giá trị
@@ -4115,10 +4197,6 @@ class UiApp:
                             "center", old_theme, theme, "ok")
             collapsed = ui_store.load_ui_prefs(self.root)
             return self._ui_prefs_response(is_json, next_url, collapsed)
-        action = data.get("action") or ""
-        next_url = data.get("next") or ""
-        if not next_url.startswith("/"):
-            next_url = "/"
         if action == "reset-defaults":
             ui_store.reset_ui_prefs(self.root)
             self._audit(request.client_ip, "ui-prefs-reset", None, None,

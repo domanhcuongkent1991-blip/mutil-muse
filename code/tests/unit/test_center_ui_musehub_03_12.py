@@ -129,20 +129,141 @@ class TestRadiusShadowTokens(unittest.TestCase):
 
 class TestChatFullHeight(unittest.TestCase):
     def test_desktop_section_flex_full_height(self):
+        # (Sua loi bo cuc 03/12/2026) Section giu chieu cao
+        # xac dinh calc(100vh - 266px) de hop tin cuon noi bo,
+        # nhung san min-height nang tu 560px len 900px (du
+        # phan co dinh ~545px + hop 320px); san 560px cu +
+        # min-height: 0 o wrap lam vung tin bi ep thanh dai
+        # mong tren trinh duyet that.
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
         section = _css_block(block, ".center-chat-section")
         self.assertIn("display: flex", section)
         self.assertIn("height: calc(100vh - 266px)", section)
+        self.assertIn("min-height: 900px", section)
         box = _css_block(block, ".center-chat-section .center-chat-box")
         self.assertIn("flex: 1", box)
+        self.assertIn("min-height: 320px", box)
         rooms = _css_block(block, ".center-chat-rooms")
         self.assertIn("overflow-y: auto", rooms)
+        form = _css_block(block, ".center-chat-form")
+        self.assertIn("position: static", form)
+
+    def test_desktop_message_area_cannot_be_crushed(self):
+        # Wrap + hop co san 320px (khong con min-height: 0 o
+        # wrap): phan co dinh vuot san section thi cot chat
+        # tran xuong (trang cuon) thay vi ep vung tin. Layout/
+        # main giu min-height: 0 de chuoi chieu cao xac dinh
+        # cho cuon noi bo cua hop + cot phong.
+        block = _media_block(APP_CSS, "@media (min-width: 721px)")
+        layout = _css_block(block, ".center-chat-layout")
+        self.assertIn("flex: 1", layout)
+        self.assertIn("min-height: 0", layout)
+        main = _css_block(block, ".center-chat-main")
+        self.assertIn("flex-direction: column", main)
+        self.assertIn("min-height: 0", main)
+        wrap = _css_block(block, ".center-chat-box-wrap")
+        self.assertIn("flex: 1", wrap)
+        self.assertIn("min-height: 320px", wrap)
+        self.assertNotIn("min-height: 0", wrap)
+        # San section phai du phan co dinh + san hop: 900px
+        # lon hon san hop 320px cong ngan sach co dinh toi
+        # thieu (h2 + dau phong + o loc + form rut gon).
+        section = _css_block(block, ".center-chat-section")
+        section_min = int(re.search(r"min-height:\s*(\d+)px",
+                                    section).group(1))
+        self.assertGreaterEqual(section_min, 320 + 500)
+
+    def test_scroll_button_and_pill_fit_inside_wrap(self):
+        # Nut Ve cuoi (bottom 25 + cao 44) va vien tin moi
+        # (bottom 81 + cao toi thieu 36) phai nam gon trong
+        # wrap san 320px — khong tran len de o loc nguoi gui
+        # nam tren wrap (loi nghiem thu 19:27-19:29).
+        block = _media_block(APP_CSS, "@media (min-width: 721px)")
+        wrap = _css_block(block, ".center-chat-box-wrap")
+        wrap_min = int(re.search(r"min-height:\s*(\d+)px",
+                                 wrap).group(1))
+        button = _css_block(APP_CSS, ".center-scroll-bottom")
+        btn_bottom = int(re.search(r"bottom:\s*(\d+)px",
+                                   button).group(1))
+        btn_height = int(re.search(r"height:\s*(\d+)px",
+                                   button).group(1))
+        pill = _css_block(APP_CSS, ".center-new-pill")
+        pill_bottom = int(re.search(r"bottom:\s*(\d+)px",
+                                    pill).group(1))
+        pill_height = int(re.search(r"min-height:\s*(\d+)px",
+                                    pill).group(1))
+        self.assertLess(btn_bottom + btn_height, wrap_min)
+        self.assertLess(pill_bottom + pill_height, wrap_min)
+        # Wrap van la khung neo absolute (position: relative).
+        wrap_base = _css_block(APP_CSS, ".center-chat-box-wrap")
+        self.assertIn("position: relative", wrap_base)
+        self.assertIn("position: absolute", button)
+        self.assertIn("position: absolute", pill)
+
+    def test_chat_html_filter_outside_wrap_form_after_wrap(self):
+        # Cau truc HTML: o loc nguoi gui nam TREN wrap (ngoai
+        # wrap), hop + vien + nut Ve cuoi nam TRONG wrap, o
+        # nhap nam SAU wrap (dinh day cot chat, ngoai fragment).
+        html = ui_pages.center_chat_tab_html(
+            rooms=[], current_room="chung", room_label="Chung",
+            messages=[], account_names={}, task_titles={},
+            chat_limit=50, has_more=False, oldest_seq=None,
+            newest_seq=None, unread_counts={}, mention_rooms=set(),
+            typing_rooms=set(), typing_names=[],
+            csrf_token=FAKE_CSRF, draft="", archived=False,
+            client_key="TEST-CLIENT-KEY",
+            recipients=[("acc-a", "Tai khoan A")],
+            filter_senders=[("acc-a", "Tai khoan A")])
+        filter_pos = html.index('class="center-sender-filter"')
+        wrap_pos = html.index('class="center-chat-box-wrap"')
+        form_pos = html.index("<h2>Hỏi qua trung tâm</h2>")
+        self.assertLess(filter_pos, wrap_pos)
+        self.assertLess(wrap_pos, form_pos)
+        wrap_segment = html[wrap_pos:form_pos]
+        self.assertIn('id="center-chat-box"', wrap_segment)
+        self.assertIn('id="center-new-pill"', wrap_segment)
+        self.assertIn('id="center-scroll-bottom"', wrap_segment)
+        self.assertNotIn('class="center-sender-filter"',
+                         wrap_segment)
+        self.assertNotIn('class="center-chat-form"', wrap_segment)
+        form_segment = html[form_pos:]
+        self.assertIn('class="center-chat-form"', form_segment)
+        self.assertIn("Gửi cho:", form_segment)
 
     def test_mobile_keeps_sticky_form_and_40vh_box(self):
         block = _media_block(APP_CSS, "@media (max-width: 720px)")
         box = _css_block(block, ".center-chat-box")
         self.assertIn("height: 40vh", box)
         self.assertIn(".center-chat-form { bottom: 90px; }", APP_CSS)
+
+
+class TestThemeReturnPathStructure(unittest.TestCase):
+    """Duong quay lai sau doi theme (sua loi 03/12/2026).
+
+    Phan hanh vi day du (tang response gan ``next``, redirect
+    giu query, tu choi open redirect) nam o
+    test_center_t3k.py vi can UiApp; o day chi ghim cau truc:
+    form topbar van la form POST thuong toi /api/ui-prefs va
+    header bao mat khong bi noi long de lay Referer (nguyen
+    nhan goc: Referrer-Policy: no-referrer chan Referer nen
+    duong du phong theo Referer khong chay tren trinh duyet
+    that).
+    """
+
+    def test_topbar_form_posts_to_ui_prefs(self):
+        html = ui_pages.layout("Test", "<p>x</p>",
+                               csrf_token=FAKE_CSRF)
+        form_at = html.index('class="theme-toggle"')
+        form = html[form_at:html.index("</form>", form_at)]
+        self.assertIn('method="post"', form)
+        self.assertIn('action="/api/ui-prefs"', form)
+        self.assertIn('name="action" value="set-theme"', form)
+
+    def test_referrer_policy_not_weakened(self):
+        source = (REPO_ROOT / "pc" / "ui" / "ui_app.py").read_text(
+            encoding="utf-8")
+        self.assertIn('"Referrer-Policy": "no-referrer"', source)
+        self.assertIn("_safe_internal_next", source)
 
 
 class TestContrastBothThemes(unittest.TestCase):

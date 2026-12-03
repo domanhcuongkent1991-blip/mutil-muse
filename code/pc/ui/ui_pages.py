@@ -114,8 +114,11 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         # "Sáng"/"Tối" ghi nhan trang thai hien tai bang class
         # is-active + aria-pressed theo tham so theme; tang
         # response (_apply_ui_theme) chuan hoa lai theo theme da
-        # luu vi layout mac dinh sang. Muc Giao dien trong Cai dat
-        # giu nguyen.
+        # luu vi layout mac dinh sang, dong thoi chen truong an
+        # ``next`` = URL hien tai (path+query) de doi theme quay
+        # lai dung tab dang mo — layout khong biet URL hien tai
+        # va Referer bi Referrer-Policy: no-referrer chan. Muc
+        # Giao dien trong Cai dat giu nguyen.
         theme_toggle = ""
         if csrf_token:
             light_active = theme != "dark"
@@ -2147,8 +2150,10 @@ def center_chat_tab_html(rooms, current_room, room_label, messages,
     """Tab Chat rieng, mo hinh A (v0.6.0, T3i — DOI Q-T3-05): cot
     trai danh sach phong (300px) + cot phai khung chat; khoang cach
     2 cot 16px; dien thoai <= 720px xep doc (CSS). Hop chat tab Chat
-    desktop cao calc(100vh - 266px), toi thieu 400px (B2, 21/11;
-    dien thoai 40vh/320px — SUA L1 21/11, da duoc chu nhan chot);
+    desktop co gian trong section height calc(100vh - 266px)
+    san 900px, hop san 320px khong bi ep (sua loi bo cuc
+    03/12/2026 thay san 560px + min-height: 0 cua MuseHub; dien
+    thoai 40vh/320px — SUA L1 21/11, da duoc chu nhan chot);
     quy tac goc 65vh chi con cho hop TINH trang chi tiet viec
     (ngoai .center-chat-section), 1 co, khong nut phong to/thu nho.
     Vien "N tin moi" + nut "Ve cuoi" nam tren hop
@@ -3026,6 +3031,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<form method="post" action="/api/ui-prefs">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<input type="hidden" name="action" value="reset-defaults">'
+        '<input type="hidden" name="next" value="/settings">'
         '<div class="actions"><button type="submit">'
         "Về mặc định</button></div>"
         "</form>"
