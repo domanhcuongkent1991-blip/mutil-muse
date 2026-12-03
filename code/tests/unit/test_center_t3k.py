@@ -341,7 +341,15 @@ class TestTokens34(unittest.TestCase):
         # --accent-ink/--fs-base/--fs-meta/--gap-section/
         # --pad-card/--row-h/--sidebar-w/--glass-bg/--glass-blur/
         # --scrim, cung khong tinh vao 34 token bang §8.4.)
-        self.assertEqual(len(light), 34 + 4 + 5 + 10)
+        # (GD4 03/12/2026: them 3 token mau mau cho o chon mau
+        # nhan --swatch-xanh-duong/--swatch-xanh-ngoc/
+        # --swatch-hong-dam, cung khong tinh vao 34 token.)
+        for token, value in (("--swatch-xanh-duong", "#1d4ed8"),
+                             ("--swatch-xanh-ngoc", "#115e59"),
+                             ("--swatch-hong-dam", "#be185d")):
+            self.assertEqual(light[token], value, token)
+            self.assertNotIn(token, dark, token)
+        self.assertEqual(len(light), 34 + 4 + 5 + 10 + 3)
 
     def test_no_grid_or_glow_tokens(self):
         # Q8: lưới/phát sáng BỎ — token --grid/--glow không tồn tại.
@@ -949,10 +957,11 @@ class TestSizes(unittest.TestCase):
         self.assertIn("background: var(--glass-bg)", APP_CSS)
 
     def test_bubbles_75_desktop_85_below(self):
+        # (GD3 03/12/2026) Bong bong tin ngan desktop doi 75% ->
+        # 62% theo thiet ke MuseHub da duyet; duoi desktop giu 85%.
         self.assertIn(".msg--owner, .msg--account { max-width: 85%;",
                       APP_CSS)
-        self.assertIn("@media (min-width: 1000px) {\n"
-                      "  .msg--owner, .msg--account { max-width: 75%; }",
+        self.assertIn(".msg--owner, .msg--account { max-width: 62%; }",
                       APP_CSS)
 
     def test_chat_room_column_300px(self):

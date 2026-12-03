@@ -21,6 +21,9 @@ from pc.ui.ui_store import (
     CHIP_NO_REPLY_SEEN,
     G3A_NOTICE,
     SEVERITY_LABELS,
+    UI_APPEARANCE_DEFAULTS,
+    UI_APPEARANCE_SETTING_KEYS,
+    UI_APPEARANCE_VALUES,
     UI_PREF_DEFAULT_COLLAPSED,
     alert_needs_owner,
     center_fetch_status,
@@ -234,11 +237,17 @@ def ui_data_theme(theme):
 
 
 def login_page_html(error=None, login_csrf=""):
-    """Trang đăng nhập (không topbar, không cần phiên)."""
+    """Trang đăng nhập (không topbar, không cần phiên).
+
+    GĐ6 giao diện toàn bộ (03/12/2026): thẻ đăng nhập MuseHub trên
+    bề mặt đặc, giữ nguyên form POST /login + login_csrf (double-
+    submit) + trường mật khẩu. Theme/giao diện đã lưu vẫn áp ở tầng
+    response như mọi trang đầy đủ."""
     err = ""
     if error:
         err = '<div class="field-error">%s</div>' % esc(error)
     body = (
+        '<main class="gd6-login"><section class="login-card">'
         "<h1>Đăng nhập</h1>"
         "<p>Nhập mật khẩu giao diện quản lý bot. Mật khẩu do chủ nhân "
         "đặt trên máy tính, không có mật khẩu mặc định.</p>"
@@ -253,6 +262,7 @@ def login_page_html(error=None, login_csrf=""):
         "</div></form>"
         "<p class=\"hint\">Quá 5 lần sai trong 15 phút sẽ bị khóa thử "
         "tạm thời.</p>"
+        "</section></main>"
     ) % (err, esc(login_csrf))
     return layout("Đăng nhập — Bot của tôi", body, show_topbar=False)
 
@@ -329,6 +339,62 @@ def _avatar_html(name, platform=None, dot=None, small=False):
                     % esc(dot))
     return ('<span class="%s" aria-hidden="true">%s%s</span>'
             % (cls, esc(_initial(name)), dot_html))
+
+
+def _hex_luminance(color):
+    """Độ sáng tương đối WCAG của màu hex #rrggbb; màu lạ -> None."""
+    text = str(color or "").strip().lstrip("#")
+    if len(text) != 6:
+        return None
+    try:
+        parts = [int(text[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    except ValueError:
+        return None
+
+    def channel(value):
+        return value / 12.92 if value <= 0.03928 else \
+            ((value + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (channel(part) for part in parts)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _contrast_ratio(color_a, color_b):
+    """Tỉ lệ tương phản WCAG giữa 2 màu hex; màu lạ -> 0."""
+    lum_a = _hex_luminance(color_a)
+    lum_b = _hex_luminance(color_b)
+    if lum_a is None or lum_b is None:
+        return 0.0
+    high, low = max(lum_a, lum_b), min(lum_a, lum_b)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _avatar_ink_class(color):
+    """Màu chữ trên avatar tài khoản (GĐ3): chọn trắng hay tối
+    #0b1220 theo tương phản đo được với nền màu tài khoản — bảng
+    màu chuẩn đều đạt >= 4,5:1 với lựa chọn đúng (vd #16a34a phải
+    dùng chữ tối, chữ trắng chỉ 3,30:1)."""
+    if _contrast_ratio("#0b1220", color) > _contrast_ratio("#ffffff",
+                                                           color):
+        return "avatar--ink-dark"
+    return "avatar--ink-light"
+
+
+def _account_avatar_html(name, color, small=False):
+    """Avatar tròn chữ cái theo màu tài khoản (GĐ3, chat + thẻ
+    việc). Nền tô qua ``data-color`` + JS ``paintColorDots`` (CSSOM,
+    CSP không chặn) — giữ nguyên lớp ``msg-color-dot`` và thuộc
+    tính ``data-color`` của hợp đồng GĐ0; chữ cái chọn trắng/tối
+    theo tương phản. Avatar thuần trang trí (tên đầy đủ luôn hiện
+    ngay cạnh) nên aria-hidden."""
+    cls = "avatar avatar--account msg-color-dot " + _avatar_ink_class(color)
+    if small:
+        cls += " avatar--small"
+    else:
+        cls += " avatar--chat"
+    return ('<span class="%s" data-color="%s" title="%s" '
+            'aria-hidden="true">%s</span>'
+            % (cls, esc(color), esc(name), esc(_initial(name))))
 
 
 def _level_key(level):
@@ -1516,20 +1582,20 @@ def center_overview_html(health):
         if epoch is not None:
             last_text = format_day_time(epoch)
     boxes = [
-        ("Tài khoản tham gia", health.get("accounts", 0)),
-        ("Việc đang mở", health.get("open_tasks", 0)),
-        ("Việc quá hạn", health.get("overdue_tasks", 0)),
-        ("Tin mới nhất", last_text),
+        ("accounts", "Tài khoản tham gia", health.get("accounts", 0)),
+        ("open", "Việc đang mở", health.get("open_tasks", 0)),
+        ("overdue", "Việc quá hạn", health.get("overdue_tasks", 0)),
+        ("latest", "Tin mới nhất", last_text),
     ]
     parts = []
-    for label, value in boxes:
+    for key, label, value in boxes:
         if isinstance(value, int):
             value = _fmt_num(value)
         parts.append(
-            '<div class="stat"><div class="num">%s</div>'
+            '<div class="stat" data-stat="%s"><div class="num">%s</div>'
             '<div class="lab">%s</div></div>'
-            % (esc(value), esc(label)))
-    return '<div class="stats">%s</div>' % "".join(parts)
+            % (esc(key), esc(value), esc(label)))
+    return '<div class="stats center-health">%s</div>' % "".join(parts)
 
 
 def center_task_row_html(task, account_names, now, orphan=False,
@@ -1579,14 +1645,29 @@ def center_task_row_html(task, account_names, now, orphan=False,
         suspended_note = (
             ' <span class="chip yellow">%d người đã ngưng — xem chi '
             "tiết</span>" % suspended_count)
+    # (GD3 03/12/2026) Danh sach viec dang the: avatar tron chu cai
+    # cua nguoi nhan (xep chong, chi trang tri — ten day du van o
+    # dong meta), the be mat dac, viec qua han vien trai do day.
+    avatars = "".join(
+        _avatar_html(account_names.get(a, a), small=True)
+        for a in assigned)
+    card_cls = "msg task-card task-card--overdue" if overdue \
+        else "msg task-card"
     return (
-        '<div class="msg">'
+        '<div class="%s">'
+        '<div class="task-card-head">'
         '<span class="chip %s">%s</span>'
         '<span class="chip gray">%s</span>%s%s%s%s'
-        ' <a href="/center/tasks/%s"><strong>%s</strong></a>'
-        '<div class="meta">Giao cho %s · Hạn %s%s</div>'
+        '</div>'
+        '<a class="task-title-link" href="/center/tasks/%s">'
+        "<strong>%s</strong></a>"
+        '<div class="task-card-meta">'
+        '<span class="task-avatars">%s</span>'
+        '<span class="meta">Giao cho %s · Hạn %s%s</span>'
+        "</div>"
         "</div>"
     ) % (
+        card_cls,
         "green" if status == "da-xac-nhan" else
         "red" if overdue else "blue",
         esc(CENTER_TASK_STATUS_LABELS.get(status, status)),
@@ -1597,6 +1678,7 @@ def center_task_row_html(task, account_names, now, orphan=False,
         suspended_note,
         esc(task.get("task_id") or ""),
         esc(title),
+        avatars,
         esc(assigned_names),
         esc(due_text),
         esc(unreported_note),
@@ -1624,7 +1706,7 @@ def center_filter_bar_html(filters, accounts):
                             % (esc(value), selected, esc(label)))
     overdue_checked = " checked" if filters.get("overdue") else ""
     return (
-        '<form class="filters" method="get" action="/">'
+        '<form class="filters center-filters" method="get" action="/">'
         '<input type="hidden" name="tab" value="center">'
         '<label class="sr-only" for="center-status">Trạng thái</label>'
         '<select id="center-status" name="status">%s</select>'
@@ -1679,10 +1761,11 @@ def _center_account_row_html(entry):
     else:
         account_id, name, participating, seen_text = entry
         return (
-            '<div class="msg">%s <strong>%s</strong> '
+            '<div class="msg account-card">%s%s <strong>%s</strong> '
             '<span class="meta">%s · %s</span> '
             '<a href="/accounts#%s">Xem thẻ tài khoản</a></div>'
         ) % (
+            _avatar_html(name, small=True),
             ('<span class="chip green">Tham gia</span>'
              if participating else
              '<span class="chip gray">Chưa tham gia</span>'),
@@ -1733,7 +1816,7 @@ def _center_account_row_html(entry):
             viewed_html = ('<div class="meta">%s</div>'
                            % esc(viewed_text))
     return (
-        '<div class="msg">%s <strong>%s</strong>'
+        '<div class="msg account-card">%s%s <strong>%s</strong>'
         '<div class="meta">%s</div>'
         '<div class="meta">%s</div>'
         '<div class="meta">%s</div>'
@@ -1743,7 +1826,8 @@ def _center_account_row_html(entry):
         '<a class="btn" href="/center/accounts/%s/rotate-secret">'
         "%s</a> "
         '%s<a href="/accounts#%s">Xem thẻ tài khoản</a></div></div>'
-    ) % (chip, esc(name), esc(account_id), esc(fetch_text),
+    ) % (_avatar_html(name, small=True), chip, esc(name),
+         esc(account_id), esc(fetch_text),
          esc(counts_text), esc(secret_text), viewed_html, view_hint,
          esc(account_id), esc(rotate_label), view_link,
          esc(account_id))
@@ -1955,10 +2039,12 @@ def center_fragment_html(tasks, accounts, health, filters,
             "Xóa việc đã xong (%d)</button></div></form>"
         ) % (esc(csrf_token), done_task_count, done_task_count)
     return (
+        '<div class="gd3-page">'
         "%s"
         "<h2>Việc%s</h2>%s%s%s"
         "<h2>Tài khoản%s</h2>%s%s%s"
         "%s"
+        "</div>"
     ) % (
         center_overview_html(health),
         _node_badge_html(len(tasks)),
@@ -2077,6 +2163,125 @@ def _highlight_mentions(body_html, mentions):
     return _MENTION_RE.sub(repl, body_html)
 
 
+# (GD3 03/12/2026) Tin dai thanh the bao cao: nguong theo nghien
+# cuu thi giac (01-thi-giac-ux muc 3.2) — tren 600 ky tu, hoac tu
+# 3 doan, hoac co dong ma bam dung rieng, hoac tu 2 dong danh sach.
+_HASH_RE = re.compile(r"\b[0-9a-fA-F]{32,128}\b")
+_HASH_LINE_RE = re.compile(r"^[0-9a-fA-F]{32,128}$")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-•]\s+|\d+[.)]\s+)(.*)$")
+
+
+def _is_long_message(body):
+    """True khi tin du dai de hien dang the bao cao thay bong bong
+    2 ben (GD3). Tin ngan giu nguyen bong bong cu."""
+    text = str(body or "")
+    if len(text) > 600:
+        return True
+    paragraphs = [part for part in re.split(r"\n\s*\n", text)
+                  if part.strip()]
+    if len(paragraphs) >= 3:
+        return True
+    list_lines = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if _HASH_LINE_RE.match(stripped):
+            return True
+        if _LIST_ITEM_RE.match(line):
+            list_lines += 1
+    return list_lines >= 2
+
+
+def _hash_copy_button(full_hash, small=False):
+    """Nut Sao chep ma bam day du (GD3): JS trong APP_JS lang nghe
+    tap trung theo lop .hash-copy + data-copy (khong handler
+    inline, dung duoc ca bong bong chen qua polling)."""
+    cls = "hash-copy hash-copy--small" if small else "hash-copy"
+    return ('<button type="button" class="%s" data-copy="%s" '
+            'aria-label="Sao chép mã băm đầy đủ">Sao chép</button>'
+            % (cls, esc(full_hash)))
+
+
+def _wrap_inline_hashes(escaped_text):
+    """Ma bam trong cau (GD3): chip mono rut gon 8 dau + 4 cuoi,
+    title chua ma day du, kem nut Sao chep ma day du — khong bao
+    gio chi hien ma rut gon ma khong co duong lay ma day du."""
+    def repl(match):
+        full = match.group(0)
+        short = "%s…%s" % (full[:8], full[-4:])
+        return ('<span class="hash-inline">'
+                '<code class="hash-chip" title="%s">%s</code>%s</span>'
+                % (esc(full), esc(short),
+                   _hash_copy_button(full, small=True)))
+
+    return _HASH_RE.sub(repl, escaped_text)
+
+
+def _report_inline_html(text, mentions):
+    """1 doan chu trong the bao cao: escape -> ma bam -> tag ten."""
+    return _highlight_mentions(_wrap_inline_hashes(esc(text)), mentions)
+
+
+def _render_report_body(body, mentions):
+    """Than the bao cao (GD3): doan cach nhau, dong "- "/"• "
+    thanh danh sach that, dong danh so thanh danh sach so, dong
+    chi chua ma bam thanh khoi mono + nut Sao chep. Moi gia tri
+    dong deu escape truoc khi chen the."""
+    blocks = []
+    paragraph = []
+    list_kind = None
+    list_items = []
+
+    def flush_paragraph():
+        if paragraph:
+            blocks.append(
+                '<p class="report-p">%s</p>'
+                % "<br>".join(
+                    _report_inline_html(line, mentions)
+                    for line in paragraph))
+            del paragraph[:]
+
+    def flush_list():
+        nonlocal list_kind
+        if list_items:
+            tag = "ol" if list_kind == "ol" else "ul"
+            blocks.append(
+                '<%s class="report-list">%s</%s>'
+                % (tag, "".join(
+                    "<li>%s</li>" % _report_inline_html(item, mentions)
+                    for item in list_items), tag))
+            del list_items[:]
+        list_kind = None
+
+    for line in str(body or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            flush_paragraph()
+            flush_list()
+            continue
+        if _HASH_LINE_RE.match(stripped):
+            flush_paragraph()
+            flush_list()
+            blocks.append(
+                '<div class="hash-block">'
+                '<code class="hash-value">%s</code>%s</div>'
+                % (esc(stripped), _hash_copy_button(stripped)))
+            continue
+        match = _LIST_ITEM_RE.match(line)
+        if match:
+            flush_paragraph()
+            kind = "ol" if re.match(r"^\s*\d", line) else "ul"
+            if list_kind not in (None, kind):
+                flush_list()
+            list_kind = kind
+            list_items.append(match.group(1))
+            continue
+        flush_list()
+        paragraph.append(line)
+    flush_paragraph()
+    flush_list()
+    return "".join(blocks)
+
+
 def center_message_bubble_html(message, account_names, task_titles=None,
                                account_colors=None):
     """1 bong bóng chat (v0.2.5, Q-C3/Q-C5) — renderer CHUNG cho
@@ -2123,7 +2328,18 @@ def center_message_bubble_html(message, account_names, task_titles=None,
                          % (esc(task_id), esc(task_id)))
     body = message.get("body") or ""
     body_html = ""
-    if body:
+    is_report = bool(body) and _is_long_message(body)
+    if body and is_report:
+        # (GD3) Tin dai: the bao cao 1 cot, than dinh dang tai lieu
+        # + nut doc toan man hinh (JS trong APP_JS doi lop, khong
+        # route/JS inline moi).
+        body_html = (
+            '<div class="msg-body msg-body--report">%s</div>'
+            '<div class="report-actions">'
+            '<button type="button" class="report-read-btn" '
+            'aria-expanded="false">Đọc toàn màn hình</button></div>'
+            % _render_report_body(body, message.get("mentions")))
+    elif body:
         body_html = ('<div class="msg-body">%s</div>'
                      % _highlight_mentions(esc(body),
                                            message.get("mentions")))
@@ -2143,22 +2359,24 @@ def center_message_bubble_html(message, account_names, task_titles=None,
     colors = account_colors or {}
     color = colors.get(sender) or (
         "#57534e" if sender == "owner" else "#475569")
-    color_dot = ('<span class="msg-color-dot" data-color="%s" '
-                 'title="%s"></span>'
-                 % (esc(color),
-                    esc(account_names.get(sender, sender))))
+    # (GD3) Cham mau thanh avatar tron chu cai theo mau tai khoan;
+    # giu lop msg-color-dot + data-color de JS to mau cu van chay.
+    color_dot = _account_avatar_html(
+        account_names.get(sender, sender), color)
     delete_btn = ""
     if isinstance(seq, int) and not isinstance(seq, bool):
         delete_btn = (' <button type="button" data-delete-message="%d">'
                       'Xóa tin</button>' % seq)
+    report_cls = " msg--report" if is_report else ""
     return (
-        '<div class="msg %s%s"%s data-from-account="%s">'
+        '<div class="msg %s%s%s"%s data-from-account="%s">'
         '<div class="msg-head">%s<span class="chip %s">%s</span> '
         "<strong>%s</strong>"
         ' <span class="meta">%s</span>%s</div>'
         "%s%s%s"
         "</div>"
-    ) % (side, mention_owner, seq_attr, esc(sender), color_dot, chip,
+    ) % (side, mention_owner, report_cls, seq_attr, esc(sender),
+         color_dot, chip,
          esc(CENTER_MESSAGE_KIND_LABELS.get(kind, kind)),
          esc(account_names.get(sender, sender)),
          esc(when_text), delete_btn, task_line, body_html, file_html)
@@ -2241,10 +2459,11 @@ def center_room_list_html(rooms, current_room, unread_counts,
             '<input type="hidden" name="from_room" value="%s">'
             '<input type="hidden" name="draft" value="">'
             '<input type="hidden" name="draft_copied" value="">'
-            '<button type="submit" class="room-row%s">%s%s%s%s</button>'
+            '<button type="submit" class="room-row%s">%s%s%s%s%s</button>'
             "</form>"
             % (esc(csrf_token), esc(room), esc(current_room), active,
-               esc(label), typing_dot, badge, archived))
+               _avatar_html(label, small=True), esc(label),
+               typing_dot, badge, archived))
     return ('<div class="center-room-list">%s</div>' % "".join(rows))
 
 
@@ -2471,7 +2690,7 @@ def center_chat_tab_html(rooms, current_room, room_label, messages,
         error=shared_link_error, url_value=shared_link_url,
         title_value=shared_link_title)
     return (
-        '<section class="center-chat-section">'
+        '<section class="center-chat-section gd3-chat">'
         '<h2 id="center-chat">Chat</h2>'
         "%s"
         '<div class="center-chat-layout">'
@@ -2572,6 +2791,7 @@ def center_chat_form_html(csrf_token, room="chung", draft="",
         '<input type="file" id="center-hoi-file" name="file">'
         '<button class="primary-action" type="submit">Gửi</button>'
         "</div>"
+        '<div class="hint">Enter gửi · Shift+Enter xuống dòng.</div>'
         '<div class="hint hint--mobile-hide">Chỉ gửi tin hỏi (hoi). '
         "Không gửi giao việc hay báo cáo thay tài khoản (F18).</div>"
         '<div class="hint">Đừng tải lên file chứa mật khẩu/mã bí mật. '
@@ -2591,9 +2811,11 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
         err = '<div class="field-error">%s</div>' % esc(error)
     if not assignable:
         return (
+            '<section class="gd3-form-card">'
             "<h2>Tạo việc mới</h2>%s"
             '<div class="notice">Chưa có tài khoản tham gia trung tâm '
             "và có đủ secret — thêm tài khoản rồi thử lại.</div>"
+            "</section>"
         ) % err
     kind_options = ""
     for value, label in CENTER_TASK_KINDS:
@@ -2626,8 +2848,10 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
                            'value="%s"%s> %s</label>'
                            % (esc(account_id), checked, esc(name)))
     return (
+        '<section class="gd3-form-card">'
         "<h2>Tạo việc mới</h2>%s"
-        '<form method="post" action="/center/tasks">'
+        '<form class="center-create-form" method="post" '
+        'action="/center/tasks">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<label for="center-title">Tiêu đề (tối đa 200 ký tự)</label>'
         '<input type="text" id="center-title" name="title" required '
@@ -2649,7 +2873,7 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
         'required value="%s">'
         '<div class="actions"><button class="primary-action" '
         'type="submit">Tạo việc</button></div>'
-        "</form>"
+        "</form></section>"
     ) % (err, esc(csrf_token), esc(values.get("title", "")),
          esc(values.get("body", "")), kind_options, account_options,
          leader_options, esc(values.get("due_at", "")))
@@ -2698,46 +2922,59 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                 and not record.get("center_participating"):
             stopped = " (đã ngưng tham gia)"
         person_rows += (
-            '<div class="msg"><div>%s%s — %s</div></div>'
-            % (esc(account_names.get(account_id, account_id)),
+            '<div class="msg person-card">%s<div>%s%s — %s</div></div>'
+            % (_avatar_html(
+                account_names.get(account_id, account_id), small=True),
+               esc(account_names.get(account_id, account_id)),
                esc(stopped), esc(state)))
     for account_id in refused_by:
         if account_id in assigned:
             continue
         person_rows += (
-            '<div class="msg"><div>%s — Đã từ chối</div></div>'
-            % esc(account_names.get(account_id, account_id)))
+            '<div class="msg person-card">%s<div>%s — Đã từ chối'
+            "</div></div>"
+            % (_avatar_html(
+                account_names.get(account_id, account_id), small=True),
+               esc(account_names.get(account_id, account_id))))
     if person_rows:
         person_rows = ("<h2>Người làm việc</h2>%s" % person_rows)
     # (02/12) Truong nhom + viec con gom theo parent_task_id.
     leader_rows = ""
     if task.get("leader_account"):
         leader_rows += (
-            '<div class="msg"><div>Trưởng nhóm: %s</div></div>'
-            % esc(account_names.get(task["leader_account"],
-                                    task["leader_account"])))
+            '<div class="msg person-card">%s<div>Trưởng nhóm: %s'
+            "</div></div>"
+            % (_avatar_html(
+                account_names.get(task["leader_account"],
+                                  task["leader_account"]), small=True),
+               esc(account_names.get(task["leader_account"],
+                                     task["leader_account"]))))
     if task.get("parent_task_id"):
         leader_rows += (
-            '<div class="msg"><div>Việc con của '
+            '<div class="msg person-card"><div>Việc con của '
             '<a href="/center/tasks/%s">việc mẹ</a></div></div>'
             % esc(task["parent_task_id"]))
     child_rows = ""
     for child in children or []:
+        child_assigned = ([child["assigned_to"]]
+                          if isinstance(child.get("assigned_to"), str)
+                          else (child.get("assigned_to") or []))
+        child_avatars = "".join(
+            _avatar_html(account_names.get(a, a), small=True)
+            for a in child_assigned)
         child_rows += (
-            '<div class="msg"><div><a href="/center/tasks/%s">%s</a>'
-            " — %s · Giao cho %s</div></div>"
+            '<div class="msg task-card child-task-card">'
+            '<a class="task-title-link" href="/center/tasks/%s">%s</a>'
+            " — %s · Giao cho %s"
+            '<span class="task-avatars">%s</span></div>'
             % (esc(child.get("task_id") or ""),
                esc(child.get("title") or ""),
                esc(CENTER_TASK_STATUS_LABELS.get(
                    child.get("status") or "",
                    child.get("status") or "")),
                esc(", ".join(
-                   account_names.get(a, a)
-                   for a in ([child["assigned_to"]]
-                             if isinstance(child.get("assigned_to"),
-                                           str)
-                             else (child.get("assigned_to")
-                                   or []))))))
+                   account_names.get(a, a) for a in child_assigned)),
+               child_avatars))
     if child_rows:
         leader_rows += "<h2>Việc con</h2>%s" % child_rows
     if leader_rows:
@@ -2764,7 +3001,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
         note = entry.get("note")
         note_text = (" — Ghi chú: %s" % esc(note)) if note else ""
         history_rows += (
-            '<div class="msg"><div class="head">%s</div>'
+            '<div class="msg history-card"><div class="head">%s</div>'
             "<div>%s → %s (bởi %s)%s</div></div>"
         ) % (esc(when_text),
              esc(CENTER_TASK_STATUS_LABELS.get(
@@ -2877,10 +3114,13 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                 % (task_id, esc(csrf_token), esc(due_input), task_id))
         actions = "<h2>Thao tác</h2>%s" % "".join(forms)
     body = (
+        '<div class="gd3-page gd3-task-detail">'
         '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
+        '<div class="task-head-card">'
         "<h1>%s</h1>"
         '<div class="meta">%s%s%s · Loại: %s · Giao cho %s · Hạn %s%s · %s</div>'
-        '<div class="msg"><div class="body">%s</div></div>'
+        "</div>"
+        '<div class="msg task-body-card"><div class="body">%s</div></div>'
         "%s"
         "<h2>Lịch sử đổi trạng thái</h2>%s"
         "<h2>Chat gắn việc này</h2>"
@@ -2891,6 +3131,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
         # "N tin moi", KHONG nut "Ve cuoi" (hop khong co
         # data-center-chat-box nen JS bo qua).
         '<div class="center-chat-box center-chat-box--static">%s</div>'
+        "</div>"
     ) % (
         esc(task.get("title") or ""),
         esc(CENTER_TASK_STATUS_LABELS.get(status, status)),
@@ -2957,12 +3198,14 @@ def center_files_page_html(files, csrf_token, account_names,
         delete_cell = ""
         if not item.get("deleted"):
             delete_cell = (
-                '<button type="submit" name="delete_one" value="%s">'
-                "Xóa</button>" % esc(file_id))
+                '<button class="small" type="submit" name="delete_one" '
+                'value="%s">Xóa</button>' % esc(file_id))
         checkbox = ""
         if not item.get("deleted"):
             checkbox = ('<input type="checkbox" name="file_ids" '
-                        'value="%s">' % esc(file_id))
+                        'value="%s" aria-label="Chọn file %s">'
+                        % (esc(file_id),
+                           esc(item.get("file_name") or file_id)))
         store_dir = item.get("store_dir") or ""
         if store_dir:
             store_text = ("%s — %s" % (
@@ -2970,17 +3213,29 @@ def center_files_page_html(files, csrf_token, account_names,
                 else "Tùy chọn", store_dir))
         else:
             store_text = "—"
+        # GĐ5: data-label cho từng ô — desktop vẫn là bảng đủ cột
+        # (kể cả Vị trí lưu), mobile CSS chuyển mỗi hàng thành thẻ
+        # đọc nhãn từ data-label, cùng một form/xóa như cũ.
         rows += (
-            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-            % (checkbox, name_html,
+            '<tr class="file-row" data-file-id="%s" data-state="%s">'
+            '<td class="file-select" data-label="Chọn">%s</td>'
+            '<td class="file-name" data-label="Tên file">%s</td>'
+            '<td data-label="Dung lượng">%s</td>'
+            '<td data-label="Người gửi">%s</td>'
+            '<td data-label="Ngày gửi">%s</td>'
+            '<td data-label="Phòng">%s</td>'
+            '<td class="file-store" data-label="Vị trí lưu">%s</td>'
+            '<td data-label="Trạng thái">%s</td>'
+            '<td class="file-actions" data-label="Thao tác">%s</td></tr>'
+            % (esc(file_id), esc(state), checkbox, name_html,
                esc(human_file_size(item.get("file_size"))),
                esc(account_names.get(item.get("uploaded_by"),
                                      item.get("uploaded_by") or "")),
                esc(when_text), esc(item.get("room") or "—"),
                esc(store_text), esc(state), delete_cell))
     if not rows:
-        rows = ('<tr><td colspan="9">Chưa có file nào khớp '
+        rows = ('<tr class="file-row file-row--empty">'
+                '<td colspan="9">Chưa có file nào khớp '
                 "bộ lọc.</td></tr>")
     pager = ""
     if pages > 1:
@@ -2994,28 +3249,33 @@ def center_files_page_html(files, csrf_token, account_names,
             "<p>Thư mục lưu hiện tại: %s</p>"
             % esc(current_store_dir))
     body = (
-        '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
+        '<div class="gd5-page gd5-files-page">'
+        '<p><a class="files-back-link" href="/?tab=center">'
+        "← Tab Trung tâm</a></p>"
         "<h1>Kho file</h1>%s%s"
-        '<form method="get" action="/center/files">'
+        '<section class="files-card files-filter-card">'
+        '<form class="files-filter" method="get" action="/center/files">'
         '<label for="files-q">Tìm theo tên file</label>'
         '<input type="text" id="files-q" name="q" value="%s">'
         '<label for="files-uploader">Người gửi</label>'
         '<select id="files-uploader" name="uploader">%s</select>'
         '<div class="actions"><button type="submit">Tìm</button>'
-        "</div></form>"
+        "</div></form></section>"
+        '<section class="files-card files-table-card">'
         '<form method="post" action="/center/files/delete">'
         '<input type="hidden" name="csrf_token" value="%s">'
-        "<table><thead><tr><th></th><th>Tên file</th>"
+        '<div class="files-table-wrap"><table class="files-table">'
+        "<thead><tr><th></th><th>Tên file</th>"
         "<th>Dung lượng</th><th>Người gửi</th><th>Ngày gửi</th>"
         "<th>Phòng</th><th>Vị trí lưu</th><th>Trạng thái</th>"
         "<th></th></tr></thead>"
-        "<tbody>%s</tbody></table>%s"
+        "<tbody>%s</tbody></table></div>%s"
         '<label class="check-item"><input type="checkbox" '
         'name="confirm" value="1"> Tôi xác nhận xóa các file đã '
         "chọn (xóa không khôi phục được; file gắn việc đang mở "
         "sẽ bị giữ lại)</label>"
         '<div class="actions"><button type="submit">'
-        "Xóa các file đã chọn</button></div></form>"
+        "Xóa các file đã chọn</button></div></form></section></div>"
     ) % (notice_html, current_store_html, esc(query),
          uploader_options, esc(csrf_token), rows, pager)
     return layout("Kho file", body, csrf_token=csrf_token,
@@ -3043,7 +3303,8 @@ PRUNE_TRIGGER_LABELS = {
 
 def ui_settings_page_html(prefs, csrf_token, center_config=None,
                           prune_state=None, file_used_bytes=None,
-                          alert_settings=None, theme="light"):
+                          alert_settings=None, theme="light",
+                          appearance=None):
     """Trang Cài đặt chung (TT15, v0.5.0): KHÔNG phải tab — mở bằng
     link từ trang chính. 7 nhóm theo đúng thứ tự: Dọn dẹp, File, Việc
     quá hạn, Cảnh báo, Giao diện, Đồng bộ, Link chung (nhóm 7,
@@ -3055,8 +3316,9 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     hiện số liệu kho); ``alert_settings``: float ngưỡng cảnh báo quota
     (None -> 80%). Nhóm Cảnh báo (đợt 2, T3g) + Đồng bộ (chỉ hiển
     thị) đã làm thật — không còn khung "đợt 2".
-    ``theme`` (v0.6.0, T3k): "light"/"dark" — lựa chọn đang dùng,
-    đánh dấu chọn sẵn trong form công tắc theme ở nhóm Giao diện."""
+    ``theme``: "light"/"dark"/"system" đang dùng. ``appearance``:
+    dict 7 khóa giao diện đã lưu (None/thiếu/lạ -> mặc định từng
+    khóa) để đánh dấu sẵn mục Cài đặt giao diện đầy đủ ở GĐ4."""
     from pc.center.center_store import (
         MAX_FILE_BYTES,
         MAX_FILE_STORE_BYTES,
@@ -3075,6 +3337,17 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         alert_pct = int(round(float(alert_settings) * 100))
     except (TypeError, ValueError):
         alert_pct = 80
+    # GĐ4: chuẩn hóa lựa chọn giao diện đang lưu để đánh dấu sẵn.
+    # Giá trị lạ từ caller cũ không được làm vỡ trang; từng khóa
+    # quay về mặc định đóng của GĐ1.
+    appearance_values = dict(UI_APPEARANCE_DEFAULTS)
+    if isinstance(appearance, dict):
+        for key in UI_APPEARANCE_SETTING_KEYS:
+            value = appearance.get(key)
+            if value in UI_APPEARANCE_VALUES[key]:
+                appearance_values[key] = value
+    if theme not in ("light", "dark", "system"):
+        theme = "light"
 
     day_options = "".join(
         '<option value="%s"%s>%s</option>'
@@ -3104,6 +3377,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     else:
         last_text = "Chưa dọn lần nào."
     prune_group = (
+        '<section class="settings-card settings-card--prune">'
         '<h2 id="nhom-don-dep">1. Dọn dẹp</h2>'
         '<form method="post" action="/api/settings/center">'
         '<input type="hidden" name="csrf_token" value="%s">'
@@ -3146,6 +3420,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="actions"><button type="submit">Đặt lại tin và tệp</button>'
         "</div></form>"
         '<p id="ket-qua-don">Lần dọn cuối: %s</p>'
+        "</section>"
     ) % (esc(csrf_token), day_options, retention_options, near_full_pct,
          esc(csrf_token), esc(csrf_token), esc(csrf_token), esc(last_text))
 
@@ -3171,13 +3446,14 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         file_store_dir_value = center_config.get("file_store_dir") or ""
         backup_dir_value = center_config.get("backup_dir") or ""
     file_group = (
+        '<section class="settings-card settings-card--file">'
         '<h2 id="nhom-file">2. File</h2>'
         "<p>Tối đa %s/file · Kho tổng %s.</p>%s"
         "<p>File nhận qua Telegram tối đa 20 MB do Telegram đặt. "
         "Bytes file có vào sao lưu hằng ngày cùng dữ liệu trung "
         "tâm.</p>"
-        '<p><a href="/center/files">Mở kho file</a> để tìm và xóa '
-        "file không cần thiết.</p>"
+        '<p><a class="settings-inline-link" href="/center/files">'
+        "Mở kho file</a> để tìm và xóa file không cần thiết.</p>"
         '<form method="post" action="/api/settings/center">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<label for="file-store-dir">Thư mục lưu file (đường dẫn '
@@ -3201,6 +3477,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         "tâm.</p>"
         '<div class="actions"><button type="submit">Lưu thư mục '
         "sao lưu</button></div></form>"
+        "</section>"
     ) % (esc(human_file_size(MAX_FILE_BYTES)),
          esc(human_file_size(MAX_FILE_STORE_BYTES)), usage,
          esc(csrf_token), esc(file_store_dir_value),
@@ -3208,6 +3485,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
 
     # -- Nhóm 3: Việc quá hạn -------------------------------------------
     overdue_group = (
+        '<section class="settings-card settings-card--overdue">'
         '<h2 id="nhom-qua-han">3. Việc quá hạn</h2>'
         '<form method="post" action="/api/settings/center">'
         '<input type="hidden" name="csrf_token" value="%s">'
@@ -3217,10 +3495,12 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         'name="overdue_severe_hours" min="1" max="168" value="%s">'
         '<div class="actions"><button type="submit">Lưu</button></div>'
         "</form>"
+        "</section>"
     ) % (esc(csrf_token), esc(severe))
 
     # -- Nhóm 4: Cảnh báo (đợt 2 — Q9, SPEC TT20) ----------------------
     alerts_group = (
+        '<section class="settings-card settings-card--alerts">'
         '<h2 id="nhom-canh-bao">4. Cảnh báo</h2>'
         '<form method="post" action="/api/settings/alerts">'
         '<input type="hidden" name="csrf_token" value="%s">'
@@ -3235,40 +3515,174 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="actions"><button type="submit">Lưu cảnh báo'
         "</button></div>"
         "</form>"
+        "</section>"
     ) % (esc(csrf_token), alert_pct)
 
     # -- Nhóm 6: Đồng bộ (chỉ hiển thị — SPEC TT20) ---------------------
     sync_group = (
+        '<section class="settings-card settings-card--sync">'
         '<h2 id="nhom-dong-bo">6. Đồng bộ</h2>'
         "<p>Lấy tin mới mỗi 10 giây · Quét việc quá hạn mỗi 60 giây.</p>"
         "<p>2 con số này nằm phía Muse, muốn đổi phải sửa phía Muse "
         "(không cho sửa trên giao diện).</p>"
+        "</section>"
     )
 
-    # -- Nhóm 5: Giao diện (giữ nguyên, §7.7) ---------------------------
-    # Công tắc theme (v0.6.0, T3k — phong cách C, frag-04 §3.3): 2 lựa
-    # chọn radio + nút Lưu, đặt ngay đầu nhóm 5, trước bảng 13 node.
-    # Form POST thường + redirect về /settings (không JS mới).
-    theme_checked = {"light": "", "dark": ""}
-    if theme == "dark":
-        theme_checked["dark"] = " checked"
-    else:
-        theme_checked["light"] = " checked"
-    theme_form = (
-        '<form method="post" action="/api/ui-prefs">'
+    # -- Nhóm 5: Giao diện + Cài đặt giao diện đầy đủ (GĐ4) ----------
+    # Một form POST thường gửi theme + đủ 6 khóa giao diện của GĐ1;
+    # máy chủ kiểm tra toàn bộ trước khi ghi, giá trị lạ bị từ chối
+    # toàn bộ. Trường ``next`` giữ đúng trang và neo nhóm Giao diện
+    # sau khi lưu. Nút Sáng/Tối trên thanh trên vẫn dùng action
+    # set-theme riêng như trước.
+    def _appearance_option(name, value, label, sample_html="",
+                           note=""):
+        checked = " checked" if appearance_values.get(name) == value \
+            else ""
+        note_html = ('<span class="appearance-option-note">%s</span>'
+                     % esc(note)) if note else ""
+        return (
+            '<label class="appearance-option">'
+            '<input type="radio" name="%s" value="%s"%s>'
+            '<span class="appearance-option-main">%s'
+            '<span class="appearance-option-label">%s</span></span>'
+            "%s</label>"
+            % (esc(name), esc(value), checked, sample_html,
+               esc(label), note_html))
+
+    def _theme_option(value, label, note=""):
+        checked = " checked" if theme == value else ""
+        note_html = ('<span class="appearance-option-note">%s</span>'
+                     % esc(note)) if note else ""
+        return (
+            '<label class="appearance-option">'
+            '<input type="radio" name="theme" value="%s"%s>'
+            '<span class="appearance-option-main">'
+            '<span class="appearance-theme-sample '
+            'appearance-theme-sample--%s" aria-hidden="true"></span>'
+            '<span class="appearance-option-label">%s</span></span>'
+            "%s</label>"
+            % (esc(value), checked, esc(value), esc(label), note_html))
+
+    def _swatch(kind, value):
+        return ('<span class="appearance-%s appearance-%s--%s" '
+                'aria-hidden="true"></span>'
+                % (kind, kind, esc(value)))
+
+    theme_options = "".join((
+        _theme_option("light", "Sáng Superhuman"),
+        _theme_option("dark", "Tối Hades"),
+        _theme_option("system", "Tự động theo hệ thống"),
+    ))
+    accent_options = "".join((
+        _appearance_option(
+            "accent", "tim", "Tím", _swatch("swatch", "tim"),
+            "Mặc định"),
+        _appearance_option(
+            "accent", "xanh-duong", "Xanh dương",
+            _swatch("swatch", "xanh-duong")),
+        _appearance_option(
+            "accent", "xanh-ngoc", "Xanh ngọc",
+            _swatch("swatch", "xanh-ngoc")),
+        _appearance_option(
+            "accent", "hong-dam", "Hồng đậm",
+            _swatch("swatch", "hong-dam")),
+    ))
+    bg_options = "".join((
+        _appearance_option(
+            "bg", "none", "Không ảnh", _swatch("bg-thumb", "none"),
+            "Mặc định"),
+        _appearance_option(
+            "bg", "be-am", "Be ấm", _swatch("bg-thumb", "be-am")),
+        _appearance_option(
+            "bg", "xanh-suong", "Xanh sương",
+            _swatch("bg-thumb", "xanh-suong")),
+        _appearance_option(
+            "bg", "dem-sau", "Đêm sâu", _swatch("bg-thumb", "dem-sau")),
+        _appearance_option(
+            "bg", "tim-khoi", "Tím khói",
+            _swatch("bg-thumb", "tim-khoi")),
+    ))
+    font_options = "".join((
+        _appearance_option(
+            "font-size", "nho", "Nhỏ",
+            '<span class="appearance-font-sample '
+            'appearance-font-sample--nho" aria-hidden="true">Aa</span>'),
+        _appearance_option(
+            "font-size", "vua", "Vừa",
+            '<span class="appearance-font-sample '
+            'appearance-font-sample--vua" aria-hidden="true">Aa</span>',
+            "Mặc định"),
+        _appearance_option(
+            "font-size", "lon", "Lớn",
+            '<span class="appearance-font-sample '
+            'appearance-font-sample--lon" aria-hidden="true">Aa</span>'),
+    ))
+    density_options = "".join((
+        _appearance_option("density", "thoang", "Thoáng", "",
+                           "Mặc định"),
+        _appearance_option("density", "gon", "Gọn"),
+    ))
+    radius_options = "".join((
+        _appearance_option(
+            "radius", "vuong", "Vuông",
+            _swatch("radius-sample", "vuong")),
+        _appearance_option(
+            "radius", "vua", "Vừa", _swatch("radius-sample", "vua"),
+            "Mặc định"),
+        _appearance_option(
+            "radius", "tron", "Tròn", _swatch("radius-sample", "tron")),
+    ))
+    glass_options = "".join((
+        _appearance_option(
+            "glass", "dac", "Đặc", _swatch("glass-sample", "dac"),
+            "Tắt mờ"),
+        _appearance_option(
+            "glass", "vua", "Vừa", _swatch("glass-sample", "vua"),
+            "Mặc định"),
+        _appearance_option(
+            "glass", "nhe", "Nhẹ", _swatch("glass-sample", "nhe")),
+    ))
+    appearance_form = (
+        '<form class="appearance-form" method="post" '
+        'action="/api/ui-prefs">'
         '<input type="hidden" name="csrf_token" value="%s">'
-        '<input type="hidden" name="action" value="set-theme">'
-        '<input type="hidden" name="next" value="/settings">'
-        '<fieldset><legend>Giao diện</legend>'
-        '<label><input type="radio" name="theme" value="light"%s> '
-        "Sáng Superhuman</label>"
-        '<label><input type="radio" name="theme" value="dark"%s> '
-        "Tối Hades</label>"
-        "</fieldset>"
+        '<input type="hidden" name="action" value="set-appearance">'
+        '<input type="hidden" name="next" '
+        'value="/settings#nhom-giao-dien">'
+        '<fieldset class="appearance-group">'
+        "<legend>Chế độ sáng / tối</legend>"
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Màu nhấn</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Nền</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Cỡ chữ</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Độ gọn</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Bo góc</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Mức kính</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
         '<div class="actions"><button class="primary-action" '
-        'type="submit">Lưu</button></div>'
+        'type="submit">Lưu giao diện</button></div>'
         "</form>"
-    ) % (esc(csrf_token), theme_checked["light"], theme_checked["dark"])
+        '<form class="appearance-reset-form" method="post" '
+        'action="/api/ui-prefs">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<input type="hidden" name="action" '
+        'value="reset-appearance">'
+        '<input type="hidden" name="next" '
+        'value="/settings#nhom-giao-dien">'
+        '<div class="actions"><button type="submit">'
+        "Về mặc định giao diện</button></div>"
+        '<p class="hint">Đặt lại màu nhấn, nền, cỡ chữ, độ gọn, bo '
+        "góc và mức kính; giữ chế độ sáng/tối/tự động và trạng thái "
+        "thanh bên.</p>"
+        "</form>"
+    ) % (esc(csrf_token), theme_options, accent_options, bg_options,
+         font_options, density_options, radius_options, glass_options,
+         esc(csrf_token))
     rows = ""
     for key, name in UI_NODE_NAMES:
         default_open = "Đóng" if key in UI_PREF_DEFAULT_COLLAPSED else "Mở"
@@ -3276,14 +3690,20 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         rows += ("<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
                  % (esc(name), esc(default_open), esc(current)))
     interface_group = (
+        '<section class="settings-card settings-card--interface">'
         '<h2 id="nhom-giao-dien">5. Giao diện</h2>'
+        "<h3>Cài đặt giao diện</h3>"
+        "<p>Chọn các tùy chọn dưới đây rồi bấm Lưu giao diện. Lựa chọn "
+        "được lưu phía máy chủ, giữ qua tải lại trang và đăng xuất.</p>"
         "%s"
+        "<h3>Trạng thái đóng/mở node</h3>"
         "<p>Bảng trạng thái đóng/mở mặc định của 13 node. Đổi từng node "
         "bằng nút Mở/Đóng ở tiêu đề node trên trang chính và trang chi "
         "tiết bot.</p>"
+        '<div class="settings-table-wrap">'
         "<table><thead><tr><th>Node</th><th>Mặc định</th>"
-        "<th>Hiện tại</th></tr></thead><tbody>%s</tbody></table>"
-        "<h2>Về mặc định</h2>"
+        "<th>Hiện tại</th></tr></thead><tbody>%s</tbody></table></div>"
+        "<h3>Về mặc định</h3>"
         '<form method="post" action="/api/ui-prefs">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<input type="hidden" name="action" value="reset-defaults">'
@@ -3291,7 +3711,8 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="actions"><button type="submit">'
         "Về mặc định</button></div>"
         "</form>"
-    ) % (theme_form, rows, esc(csrf_token))
+        "</section>"
+    ) % (appearance_form, rows, esc(csrf_token))
 
     # -- Nhóm 7: Link chung (21/11 — D-LC-16) ------------------------
     # 2 radio "1"/"0" theo tien le discussion (ui_app.py:2699-2703):
@@ -3300,6 +3721,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     # §5.1 thiet ke.
     open_flag = bool(config.get("shared_links_open_to_all", False))
     link_chung_group = (
+        '<section class="settings-card settings-card--links">'
         '<h2 id="nhom-link-chung">7. Link chung</h2>'
         '<form method="post" action="/api/settings/center">'
         '<input type="hidden" name="csrf_token" value="%s">'
@@ -3314,6 +3736,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         "giao diện chỉ có 1 mật khẩu chung.</p>"
         '<div class="actions"><button type="submit">Lưu</button></div>'
         "</form>"
+        "</section>"
     ) % (esc(csrf_token),
          " checked" if open_flag else "",
          "" if open_flag else " checked")
@@ -3332,9 +3755,12 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<a href="#nhom-link-chung">7. Link chung</a></p>'
     )
     body = (
+        '<div class="gd4-page gd4-settings-page">'
         "<h1>Cài đặt chung</h1>"
-        '<p><a href="/">← Về màn hình chính</a></p>'
+        '<p><a class="settings-back-link" href="/">'
+        "← Về màn hình chính</a></p>"
         "%s%s%s%s%s%s%s%s"
+        "</div>"
     ) % (toc, prune_group, file_group, overdue_group, alerts_group,
          interface_group, sync_group, link_chung_group)
     return layout("Cài đặt chung", body, csrf_token=csrf_token,
@@ -3606,16 +4032,28 @@ def bot_detail_page_html(summary, history_fragment, total, page, pages,
         else:
             retry_text = "Không có thư chết nào cần gửi lại."
         retry_notice_html = '<div class="notice">%s</div>' % esc(retry_text)
-    body = (
-        '<p><a href="/">← Tất cả bot</a></p>'
-        "<h1>%s %s</h1>"
-        '<div class="meta">%s · %s</div>'
-        "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s"
+    # GĐ5: thẻ đầu trang MuseHub (avatar + tên + chip trạng thái),
+    # phạm vi .gd5-bot-detail để CSS thẻ áp cho mọi node bên dưới;
+    # mọi form/route/node giữ nguyên.
+    hero = (
+        '<section class="bot-detail-hero">%s'
+        '<div class="bot-detail-title"><h1>%s %s</h1>'
+        '<div class="meta">%s · %s</div></div></section>'
     ) % (
+        _avatar_html(summary["display_name"],
+                     platform=summary.get("platform"),
+                     dot=_bot_status_dot(summary)),
         esc(summary["display_name"]),
         _status_chip(summary),
         _platform_label(summary["platform"]),
-        esc(bot_id),
+        esc(bot_id))
+    body = (
+        '<div class="gd5-page gd5-bot-detail">'
+        '<p><a class="bot-detail-back" href="/">← Tất cả bot</a></p>'
+        "%s"
+        "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s</div>"
+    ) % (
+        hero,
         all_actions,
         health_node,
         account_section,
@@ -4254,8 +4692,21 @@ def _account_center_section_html(account_id, info, csrf_token):
         secret_line = "Mã bí mật: chưa có"
     status_line = "Trung tâm: Đang tham gia" if participating \
         else "Trung tâm: Chưa tham gia"
-    parts = ['<div class="meta">%s · %s</div>'
-             % (esc(status_line), esc(secret_line))]
+    status_chip_class = "green" if participating else "gray"
+    secret_chip_class = "blue" if secret_has else "gray"
+    center_state = "participating" if participating \
+        else "not-participating"
+    parts = [
+        '<section class="account-subcard account-center-card" '
+        'data-center-state="%s"><h4>Trung tâm</h4>'
+        '<div class="account-status-row">'
+        '<span class="chip %s"><span class="chip-dot" '
+        'aria-hidden="true"></span>%s</span>'
+        '<span class="chip %s">%s</span></div>'
+        '<div class="meta">%s · %s</div>'
+        % (center_state, status_chip_class, esc(status_line),
+           secret_chip_class, esc(secret_line), esc(status_line),
+           esc(secret_line))]
     # (v0.6.0, T3l — doc 10 §3.8 §3c, quyết D10) Công tắc tắt thảo
     # luận từng tài khoản + màu chat riêng. Chỉ chủ nhân bật/tắt
     # (giao diện chỉ có 1 mật khẩu chủ nhân, không có người dùng
@@ -4267,12 +4718,18 @@ def _account_center_section_html(account_id, info, csrf_token):
     discussion_on = info.get("discussion_enabled", True)
     if not isinstance(discussion_on, bool):
         discussion_on = True
+    discussion_state = "Đang bật" if discussion_on else "Đã tắt"
+    discussion_chip_class = "green" if discussion_on else "gray"
     discussion_line = (
+        '<div class="account-status-row">'
+        '<span class="chip %s"><span class="chip-dot" '
+        'aria-hidden="true"></span>Thảo luận: %s</span></div>'
         '<div class="meta">Thảo luận: %s · Màu chat: '
         '<span class="msg-color-dot" data-color="%s"></span>%s'
         "</div>"
-        % ("Đang bật" if discussion_on else "Đã tắt",
-           esc(color or "#475569"), esc(color or "—")))
+        % (discussion_chip_class, esc(discussion_state),
+           esc(discussion_state), esc(color or "#475569"),
+           esc(color or "—")))
     parts.append(discussion_line)
     toggle_label = ("Tắt thảo luận" if discussion_on
                     else "Bật thảo luận")
@@ -4310,10 +4767,12 @@ def _account_center_section_html(account_id, info, csrf_token):
            esc(alert_labels[value]))
         for value in ("serious", "all", "off"))
     parts.append(
+        '<div class="account-alert-level" data-alert-level="%s">'
+        '<div class="account-subhead">Báo lỗi vận hành</div>'
         '<div class="meta">Báo lỗi vận hành: %s</div>'
         '<div class="actions">'
-        '<form class="inline" method="post" action="/accounts/%s/'
-        'center/alert-level">'
+        '<form class="account-alert-form" method="post" '
+        'action="/accounts/%s/center/alert-level">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<label for="alert-level-%s">Mức báo lỗi</label> '
         '<select id="alert-level-%s" name="level">%s</select> '
@@ -4321,10 +4780,10 @@ def _account_center_section_html(account_id, info, csrf_token):
         '<div class="hint">Chỉ cảnh báo nghiêm trọng: chỉ nhắn khi '
         "lỗi mã, làn worker chết hoặc kẹt dài. Tắt hẳn: không nhắn "
         "báo lỗi nữa, cảnh báo vẫn ghi ở tab Cảnh báo để tra "
-        "cứu.</div>"
-        % (esc(alert_labels[alert_level]), esc(account_id),
-           esc(csrf_token), esc(account_id), esc(account_id),
-           alert_options))
+        "cứu.</div></div>"
+        % (esc(alert_level), esc(alert_labels[alert_level]),
+           esc(account_id), esc(csrf_token), esc(account_id),
+           esc(account_id), alert_options))
     if participating:
         parts.append(
             '<div class="actions">'
@@ -4362,6 +4821,7 @@ def _account_center_section_html(account_id, info, csrf_token):
             parts.append(
                 '<div class="hint">Tham gia trung tâm: cấp mã mới rồi '
                 "bật cờ (cấp mã trước, bật cờ sau).</div>")
+    parts.append("</section>")
     return "".join(parts)
 
 
@@ -4396,42 +4856,78 @@ def accounts_page_html(accounts, grouped, bot_names, csrf_token,
                 else:
                     note = " (đang chuyển)"
             bot_links.append(
-                '<li><a href="/bots/%s">%s</a>%s</li>'
+                '<li><a class="bot-link" href="/bots/%s">%s</a>%s</li>'
                 % (esc(bot_id), esc(bot_names.get(bot_id, bot_id)),
                    esc(note))
             )
-        bot_list = ("<ul>%s</ul>" % "".join(bot_links)) if bot_links \
-            else '<div class="hint">Chưa có bot nào gắn.</div>'
+        bot_list = (
+            '<ul class="account-bot-list">%s</ul>' % "".join(bot_links)
+        ) if bot_links else '<div class="hint">Chưa có bot nào gắn.</div>'
+        info = (center_info or {}).get(account_id) \
+            if isinstance(center_info, dict) else None
         center_section = _account_center_section_html(
-            account_id,
-            (center_info or {}).get(account_id)
-            if isinstance(center_info, dict) else None,
-            csrf_token)
+            account_id, info, csrf_token)
+        color = ""
+        if isinstance(info, dict):
+            color = info.get("chat_color") or ""
+        if _hex_luminance(color) is None:
+            color = record.get("chat_color") or ""
+        if _hex_luminance(color) is None:
+            color = "#475569"
+        avatar_html = _account_avatar_html(
+            record["display_name"], color)
+        center_state = "unknown"
+        status_chip = ""
+        if isinstance(info, dict):
+            participating = bool(info.get("participating"))
+            center_state = "participating" if participating \
+                else "not-participating"
+            status_chip = (
+                '<span class="chip %s"><span class="chip-dot" '
+                'aria-hidden="true"></span>%s</span>'
+                % ("green" if participating else "gray",
+                   "Đang tham gia" if participating
+                   else "Chưa tham gia"))
+        notes_html = ""
+        if record.get("notes"):
+            notes_html = ('<div class="hint account-notes">%s</div>'
+                          % esc(record.get("notes")))
         cards.append(
-            '<div class="card" id="%s">'
-            "<h3>%s</h3>"
-            '<div class="meta">ID tài khoản: %s · %d bot</div>'
+            '<article class="card account-manage-card" id="%s" '
+            'data-account-id="%s" data-center-state="%s">'
+            '<div class="account-card-head">%s'
+            '<div class="account-card-title"><h3>%s</h3>'
+            '<div class="meta">ID tài khoản: %s · %d bot</div></div>'
+            "%s</div>"
+            '<section class="account-subcard account-bots-card">'
+            "<h4>Bot đang gắn</h4>%s%s</section>"
             "%s"
-            '<div class="hint">%s</div>'
-            "%s"
-            '<form class="inline" method="post" action="/accounts/%s/rename">'
+            '<section class="account-subcard '
+            'account-manage-actions"><h4>Quản lý tài khoản</h4>'
+            '<form class="account-rename-form" method="post" '
+            'action="/accounts/%s/rename">'
             '<input type="hidden" name="csrf_token" value="%s">'
             '<label class="sr-only" for="rename-%s">Tên gọi mới</label>'
             '<input type="text" id="rename-%s" name="display_name" '
             'value="%s" maxlength="100" required>'
             '<button type="submit">Đổi tên</button>'
             "</form>"
-            '<form class="inline" method="post" action="/accounts/%s/delete">'
+            '<form class="account-delete-form" method="post" '
+            'action="/accounts/%s/delete">'
             '<input type="hidden" name="csrf_token" value="%s">'
             '<button type="submit">Gỡ tài khoản</button>'
-            "</form></div>"
+            "</form></section></article>"
             % (
                 esc(account_id),
+                esc(account_id),
+                esc(center_state),
+                avatar_html,
                 esc(record["display_name"]),
                 esc(account_id),
                 len(bot_ids),
+                status_chip,
                 bot_list,
-                esc(record.get("notes") or ""),
+                notes_html,
                 center_section,
                 esc(account_id),
                 esc(csrf_token),
@@ -4446,12 +4942,18 @@ def accounts_page_html(accounts, grouped, bot_names, csrf_token,
     unassigned_section = ""
     if unassigned:
         links = "".join(
-            '<li><a href="/bots/%s">%s</a></li>'
+            '<li><a class="bot-link" href="/bots/%s">%s</a></li>'
             % (esc(bot_id), esc(bot_names.get(bot_id, bot_id)))
             for bot_id in unassigned)
         unassigned_section = (
-            '<div class="card"><h3>Chưa gắn tài khoản</h3>'
-            '<div class="meta">%d bot</div><ul>%s</ul></div>'
+            '<article class="card account-manage-card '
+            'account-unassigned-card"><div class="account-card-head">'
+            '<span class="avatar avatar--unassigned" '
+            'aria-hidden="true">?</span>'
+            '<div class="account-card-title">'
+            "<h3>Chưa gắn tài khoản</h3>"
+            '<div class="meta">%d bot</div></div></div>'
+            '<ul class="account-bot-list">%s</ul></article>'
             % (len(unassigned), links)
         )
     if not cards and not unassigned_section:
@@ -4462,14 +4964,17 @@ def accounts_page_html(accounts, grouped, bot_names, csrf_token,
     else:
         cards_html = "".join(cards) + unassigned_section
     body = (
-        '<p><a href="/">← Màn hình chính</a></p>'
+        '<div class="gd4-page gd4-accounts-page">'
+        '<p><a class="account-back-link" href="/">'
+        "← Màn hình chính</a></p>"
         "<h1>Tài khoản</h1>"
         "<p>Danh sách các tài khoản Muse đang quản lý bot. Đây chỉ là "
         "danh sách quản lý — giao diện vẫn dùng 1 mật khẩu chung, "
         "không thêm tài khoản đăng nhập hay phân quyền.</p>"
         '<div class="actions"><a class="btn" href="/accounts/new">'
         "Thêm tài khoản</a></div>"
-        '<div class="cards">%s</div>'
+        '<div class="cards account-cards">%s</div>'
+        "</div>"
     ) % cards_html
     return layout("Tài khoản", body, csrf_token=csrf_token,
                   active_nav="accounts")

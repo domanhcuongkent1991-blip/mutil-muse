@@ -363,7 +363,10 @@ class TestUiPrefsEndpoint(CenterFixture):
         session_cookie, _ = self.login()
         html = self.get("/settings", session_cookie).body.decode()
         self.assertIn("Cài đặt chung", html)
-        self.assertNotIn("Cài đặt giao diện", html)
+        # (GD4 03/12/2026) "Cài đặt giao diện" là mục con đã duyệt
+        # trong trang Cài đặt chung, không còn là tên trang cũ.
+        self.assertIn("<h1>Cài đặt chung</h1>", html)
+        self.assertIn("<h3>Cài đặt giao diện</h3>", html)
         self.assertIn("Về mặc định", html)
         for _key, name in ui_pages.UI_NODE_NAMES:
             self.assertIn(name, html)
