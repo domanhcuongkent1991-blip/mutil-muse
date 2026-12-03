@@ -702,11 +702,15 @@ class TestSuperhumanTokens(CenterFixture):
         self.assertIn("font-weight: 500", APP_CSS)
         self.assertIn("padding: 16px", APP_CSS)
         self.assertIn("padding: 12px 20px", APP_CSS)
-        # Chỉ còn bóng thanh tab mobile; thẻ không còn bóng.
+        # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
+        # tiet che qua token --shadow-soft; bong thanh tab
+        # mobile giu nguyen, moi bong khac phai qua token.)
         shadows = [line for line in APP_CSS.splitlines()
                    if "box-shadow" in line]
-        self.assertEqual(len(shadows), 1)
-        self.assertIn("0 4px 16px", shadows[0])
+        self.assertTrue(any("0 4px 16px" in line for line in shadows))
+        for line in shadows:
+            self.assertTrue("var(--shadow-soft)" in line
+                            or "0 4px 16px" in line, line)
         # Viền 2px trung tính đã về 1px; chỉ còn 2px báo lỗi/cảnh báo.
         self.assertNotIn("2px solid var(--border)", APP_CSS)
         self.assertIn("2px solid var(--red)", APP_CSS)

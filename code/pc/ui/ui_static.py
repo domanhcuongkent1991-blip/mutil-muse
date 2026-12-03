@@ -38,6 +38,11 @@ APP_CSS = """
   --danger-text: #ffffff;
   --dot-ok: #34a853; --dot-stale: #fbbc04; --dot-dead: #ea4335;
   --typing: #16a34a;
+  /* Bo goc + bong mem (03/12/2026 — thiet ke MuseHub da duyet):
+     token dung chung thay 34 cho border-radius ghi cung. */
+  --radius-sm: 12px; --radius-md: 16px; --radius-lg: 20px;
+  --radius-pill: 999px;
+  --shadow-soft: 0 2px 10px rgba(41, 40, 39, 0.08);
 }
 /* Theme toi Hades (v0.6.0, T3k — phong cach C): chi ghi token DOI gia
    tri; token giu nguyen ca 2 theme khong ghi lai (frag-04 §1.1).
@@ -58,6 +63,7 @@ html[data-theme="hades"] {
   --msg-owner-bg: #2a2140; --msg-account-bg: #1b2740;
   --invert-bg: #dbe7ff; --invert-text: #0b1220;
   --danger-text: #0b1220;
+  --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 /* Ghi de rieng trong theme toi (frag-04 §2.7 — chu trang tren nen mau
    giu nguyen khong dat o theme toi; khong giai quyet duoc bang doi
@@ -104,6 +110,23 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
   }
 }
 .topbar .fresh { color: var(--gray); font-size: 15px; }
+/* Nut chuyen sang/toi tren topbar (03/12/2026): 2 nut chu
+   "Sáng"/"Tối", vung bam >= 44px, trang thai hien tai noi bang
+   nen chinh; form POST thuong, khong handler inline. */
+.theme-toggle {
+  display: inline-flex; gap: 4px; margin: 0 0 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  padding: 3px; background: var(--surface);
+}
+.theme-toggle-btn {
+  min-height: 44px; min-width: 64px; padding: 8px 16px;
+  border: none; border-radius: var(--radius-pill);
+  background: transparent; color: var(--text);
+  font: inherit; font-size: 16px; font-weight: 500; cursor: pointer;
+}
+.theme-toggle-btn.is-active {
+  background: var(--primary-bg); color: var(--primary-text);
+}
 /* An mac dinh chip canh bao du lieu cu (P0 CSP — thay cho
    thuoc tinh style display:none inline; JS an/hien bang CSSOM, xem
    refreshOne trong APP_JS). */
@@ -124,24 +147,24 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 .banner {
   border: 1px solid var(--border); border-left: 8px solid var(--yellow);
   background: var(--yellow-bg); padding: 12px; margin: 12px 0;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
 }
 .banner.red { border-left-color: var(--red); background: var(--red-bg); }
 .banner.green { border-left-color: var(--green); background: var(--green-bg); }
 .banner.gray { border-left-color: var(--gray); background: var(--gray-bg); }
 .notice {
   border: 1px dashed var(--border); padding: 12px; margin: 12px 0;
-  border-radius: 12px; background: var(--surface); font-size: 16px;
+  border-radius: var(--radius-sm); background: var(--surface); font-size: 16px;
 }
 /* --- Tab (V2 §1): link render phía máy chủ; dưới màn hình điện thoại,
    trên màn hình máy tính. --- */
 .tabs {
   display: flex; gap: 6px; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 6px; margin: 12px 0;
+  border-radius: var(--radius-md); padding: 6px; margin: 12px 0;
 }
 .tab {
   flex: 1; display: flex; align-items: center; justify-content: center;
-  gap: 6px; min-height: 54px; padding: 8px 6px; border-radius: 12px;
+  gap: 6px; min-height: 54px; padding: 8px 6px; border-radius: var(--radius-sm);
   font-size: 18px; font-weight: 700; color: var(--text);
   text-decoration: none; text-align: center;
 }
@@ -151,7 +174,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 .tab.active[data-tab="alerts"] { background: var(--red); color: #fff; }
 .tab.active[data-tab="center"] { background: var(--purple); color: #fff; }
 .tab .badge {
-  background: var(--red); color: #fff; border-radius: 999px;
+  background: var(--red); color: #fff; border-radius: var(--radius-pill);
   font-size: 14px; font-weight: 800; padding: 2px 9px; line-height: 1.4;
 }
 .tab.active[data-tab="alerts"] .badge { background: #fff; color: var(--red); }
@@ -187,7 +210,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 /* --- Huy hiệu số lượng trên tiêu đề node (đợt mẫu rẻ Hades) --- */
 .node-badge {
   background: var(--secondary-bg); color: var(--secondary-text);
-  border-radius: 999px; font-size: 13px; font-weight: 700;
+  border-radius: var(--radius-pill); font-size: 13px; font-weight: 700;
   padding: 1px 8px; line-height: 1.5; white-space: nowrap;
   margin-left: 6px;
 }
@@ -201,7 +224,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
   .stats { grid-template-columns: repeat(5, 1fr); }
 }
 .stat {
-  background: var(--surface2); border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: 12px; text-align: center;
 }
 .stats.zalo .stat { border-left: 6px solid var(--zalo); }
@@ -218,7 +241,8 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 }
 .card {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 16px;
+  border-radius: var(--radius-lg); padding: 16px;
+  box-shadow: var(--shadow-soft);
 }
 .card[data-platform="zalo"] { border-left: 8px solid var(--zalo); }
 .card[data-platform="telegram"] { border-left: 8px solid var(--telegram); }
@@ -238,7 +262,7 @@ details { margin-top: 8px; }
 details summary { cursor: pointer; font-weight: 700; color: var(--accent);
   min-height: 44px; }
 .chip {
-  display: inline-block; padding: 3px 12px; border-radius: 999px;
+  display: inline-block; padding: 3px 12px; border-radius: var(--radius-pill);
   font-size: 15px; font-weight: 700; margin-right: 6px;
 }
 .chip.green { background: var(--green-bg); color: var(--green); }
@@ -251,7 +275,7 @@ details summary { cursor: pointer; font-weight: 700; color: var(--accent);
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 button, .btn {
   min-height: 52px; min-width: 52px; padding: 12px 20px; font-size: 17px;
-  font-weight: 700; border: 1px solid var(--border); border-radius: 12px;
+  font-weight: 700; border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface); cursor: pointer; text-decoration: none; color: var(--text);
   display: inline-block; line-height: 1.4; text-align: center;
 }
@@ -276,7 +300,7 @@ label { display: block; font-weight: 600; margin: 12px 0 4px; }
 input[type="text"], input[type="password"], input[type="search"],
 textarea, select {
   width: 100%; padding: 12px; font-size: 17px;
-  border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
   color: var(--text);
 }
 textarea { min-height: 90px; font-family: inherit; }
@@ -284,7 +308,7 @@ textarea { min-height: 90px; font-family: inherit; }
 .error { color: var(--red); font-weight: 600; }
 .field-error {
   border: 2px solid var(--red); background: var(--red-bg);
-  padding: 12px; border-radius: 12px; margin: 12px 0;
+  padding: 12px; border-radius: var(--radius-sm); margin: 12px 0;
 }
 /* --- Lọc hoạt động / cảnh báo (V2 §4, §5) --- */
 .filters {
@@ -314,7 +338,7 @@ textarea { min-height: 90px; font-family: inherit; }
 .check-group input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
 .chipbtn {
   display: inline-flex; align-items: center; min-height: 48px;
-  padding: 8px 16px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 8px 16px; border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: var(--surface); font-size: 16px; font-weight: 700; color: var(--text);
   text-decoration: none;
 }
@@ -323,7 +347,7 @@ textarea { min-height: 90px; font-family: inherit; }
 /* --- Hoạt động / lịch sử --- */
 .msg {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 12px; padding: 10px 12px; margin: 8px 0;
+  border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0;
 }
 .msg .head { color: var(--gray); font-size: 15px; margin-bottom: 4px; }
 .msg .body { white-space: pre-wrap; word-break: break-word; }
@@ -337,7 +361,7 @@ textarea { min-height: 90px; font-family: inherit; }
 /* --- Chat trung tâm kiểu Telegram (v0.2.5, T3b — Q-C1…Q-C5) --- */
 /* Bong bóng 2 bên: chủ nhân phải/nền tím nhạt, tài khoản trái/nền
    xám; tối đa 85% chiều rộng, bo 16px (phong cách Superhuman). */
-.msg--owner, .msg--account { max-width: 85%; border-radius: 16px; }
+.msg--owner, .msg--account { max-width: 85%; border-radius: var(--radius-md); }
 @media (min-width: 1000px) {
   .msg--owner, .msg--account { max-width: 75%; }
 }
@@ -357,7 +381,7 @@ textarea { min-height: 90px; font-family: inherit; }
 /* Chip file đính kèm: nền trắng, viền 1px, bo 16px. */
 .center-file-chip {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 8px 10px; margin-top: 6px; font-size: 15px;
+  border-radius: var(--radius-md); padding: 8px 10px; margin-top: 6px; font-size: 15px;
   word-break: break-all;
 }
 /* Anh thu nho xem truoc (phuong an A, 21/11 — SPEC TT16): khung
@@ -369,7 +393,7 @@ textarea { min-height: 90px; font-family: inherit; }
    <= 720px: 120x90. */
 .center-file-preview {
   position: relative; display: block; width: 160px; height: 120px;
-  margin-top: 6px; border: 1px solid var(--border); border-radius: 12px;
+  margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm);
   overflow: hidden; background: var(--surface2);
 }
 .center-file-preview-loading {
@@ -429,7 +453,7 @@ textarea { min-height: 90px; font-family: inherit; }
 .room-row {
   display: flex; align-items: center; gap: 8px; width: 100%;
   text-align: left; padding: 8px 10px; border: 1px solid var(--border);
-  border-radius: 12px; background: var(--surface); color: var(--text);
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
   font: inherit; cursor: pointer;
 }
 .room-row--active { background: var(--purple-bg); border-color: var(--purple-bg-strong); }
@@ -472,7 +496,7 @@ textarea { min-height: 90px; font-family: inherit; }
    phong da cham 5 luot). */
 .center-round-stopped {
   background: var(--gray-bg); border: 1px solid var(--border);
-  border-radius: 12px; padding: 8px 10px; margin: 8px 0;
+  border-radius: var(--radius-sm); padding: 8px 10px; margin: 8px 0;
   font-size: 15px;
 }
 /* (Gop UI checkbox, 22/11) O "Gửi cho:" nay la nhom checkbox
@@ -515,8 +539,9 @@ textarea { min-height: 90px; font-family: inherit; }
    .center-chat-anchor; JS chen bong bóng bang appendChild. */
 .center-chat-box {
   height: 65vh; min-height: 400px; overflow-y: auto;
-  border: 1px solid var(--border); border-radius: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--surface); padding: 12px;
+  box-shadow: var(--shadow-soft);
 }
 .center-chat-box--static { margin: 8px 0; }
 /* Phuong an B2 (21/11 — THIET-KE-KHUNG-CHAT-B-21-11.md §3.3): hop
@@ -533,10 +558,32 @@ textarea { min-height: 90px; font-family: inherit; }
    .center-chat-section la BAT BUOC: hop tinh trang chi tiet viec
    (ngoai section) giu 65vh/400px. Khong flex, khong JS, khong doi
    hang JS (D-B-03/D-B-04/D-B-05). */
+/* (03/12/2026 — thiet ke MuseHub da duyet, THAY danh doi B2:
+   chu nhan duyet hop chat tron chieu cao + o nhap dinh day
+   that, khong con cuon trang moi toi form.) Section cao tron
+   phan kha dung (100vh tru chrome 266px nhu B2), flex cot:
+   hop chat co gian lay phan con lai, form nam o day section
+   trong flow (khong can sticky tren desktop); cot phong cuon
+   noi bo. O nhap van NGOAI fragment, vien/nut Ve cuoi van neo
+   theo wrap. Man thap: section toi thieu 560px, trang cuon
+   them mot doan ngan — chap nhan duoc, hop khong bi ep duoi
+   240px. Mobile <=720px giu nguyen hanh vi cu (hop 40vh +
+   form sticky bottom: 90px tranh thanh tab). */
 @media (min-width: 721px) {
-  .center-chat-section .center-chat-box {
-    height: calc(100vh - 266px); min-height: 400px;
+  .center-chat-section {
+    display: flex; flex-direction: column;
+    height: calc(100vh - 266px); min-height: 560px;
   }
+  .center-chat-layout { flex: 1; min-height: 0; align-items: stretch; }
+  .center-chat-rooms { overflow-y: auto; }
+  .center-chat-main {
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .center-chat-box-wrap { flex: 1; min-height: 0; display: flex; }
+  .center-chat-section .center-chat-box {
+    height: auto; flex: 1; min-height: 240px;
+  }
+  .center-chat-form { position: static; }
 }
 /* Dong dan o cuoi tab Trung tam sang tab Chat (T3i). */
 .center-chat-lead { font-size: 16px; font-weight: 500; margin: 16px 0; }
@@ -551,7 +598,7 @@ textarea { min-height: 90px; font-family: inherit; }
 .center-new-pill {
   position: absolute; left: 50%; bottom: 81px;
   transform: translateX(-50%); z-index: 2; pointer-events: auto;
-  background: var(--wine); color: #fff; border: none; border-radius: 16px;
+  background: var(--wine); color: #fff; border: none; border-radius: var(--radius-md);
   padding: 8px 16px; font-size: 14px; font-weight: 500;
   min-height: 36px; min-width: 0;
 }
@@ -598,7 +645,7 @@ textarea { min-height: 90px; font-family: inherit; }
    Chi dung token co san, khong them mau moi (D-LC-13). */
 .shared-links {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; margin-top: 16px; padding: 12px;
+  border-radius: var(--radius-md); margin-top: 16px; padding: 12px;
 }
 .shared-links-head {
   display: flex; align-items: center; gap: 8px;
@@ -665,7 +712,7 @@ textarea { min-height: 90px; font-family: inherit; }
 /* --- Cảnh báo (V2 §5) --- */
 .alert {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 12px; padding: 12px; margin: 8px 0;
+  border-radius: var(--radius-sm); padding: 12px; margin: 8px 0;
 }
 .alert[data-platform="zalo"] { border-left: 8px solid var(--zalo); }
 .alert[data-platform="telegram"] { border-left: 8px solid var(--telegram); }
@@ -687,14 +734,14 @@ th, td {
 table.daily th { background: var(--surface); }
 pre.log {
   background: var(--log-bg); color: var(--log-text); padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   font-size: 14px; overflow-x: auto; white-space: pre-wrap;
   word-break: break-word;
 }
 .pager { display: flex; gap: 8px; align-items: center; margin: 16px 0; }
 .secret-box {
   border: 2px solid var(--yellow); background: var(--yellow-bg);
-  padding: 12px; border-radius: 12px; margin: 12px 0;
+  padding: 12px; border-radius: var(--radius-sm); margin: 12px 0;
 }
 .secret-box code {
   display: block; word-break: break-all; background: var(--surface);

@@ -124,7 +124,8 @@ PRUNE_NEAR_FULL_MAX = 0.95  # SPEC TT19
 # nguyen khi ghi lai — GC-02).
 CENTER_CONFIG_KEYS = ("prune_day", "prune_retention_days",
                       "prune_near_full_fraction", "overdue_severe_hours",
-                      "shared_links_open_to_all", "file_store_dir")
+                      "shared_links_open_to_all", "file_store_dir",
+                      "backup_dir")
 # (Link chung, D-LC-16 — 21/11) Co "mo Link chung cho moi tai
 # khoan", bool, mac dinh False. DIEN GIAI THEO DAP AN DA DUYET
 # 17:31 21/11 (nghia (c) + luu san co): co DUOC LUU SAN de sau
@@ -136,6 +137,17 @@ CENTER_CONFIG_KEYS = ("prune_day", "prune_retention_days",
 # dung.
 DEFAULT_SHARED_LINKS_OPEN_TO_ALL = False
 PRUNE_TRIGGER_VALUES = ("schedule", "near_full", "manual")
+# Muc bao loi van hanh theo tai khoan (03/12): khoa
+# "center_alert_level" trong accounts.json. serious = chi DM
+# canh bao nghiem trong; all = DM moi canh bao du dieu kien;
+# off = khong DM, chi ghi file/tab Canh bao. Vang/la -> serious.
+CENTER_ALERT_LEVELS = ("serious", "all", "off")
+DEFAULT_CENTER_ALERT_LEVEL = "serious"
+
+
+def normalize_center_alert_level(value):
+    return value if isinstance(value, str) \
+        and value in CENTER_ALERT_LEVELS else DEFAULT_CENTER_ALERT_LEVEL
 
 # --- Kho file dinh kem (v0.2.5, Q-C7 — SPEC TT16, doc 10 §5.7) --------
 MAX_FILE_BYTES = 200 * 1024 * 1024        # 200 MB/file — DOI 02/12 (noi tu 50 MB)
@@ -704,6 +716,10 @@ def read_accounts(root):
                         record.get("center_discussion_enabled", True),
                         bool)
                     else True),
+                # Muc bao loi theo tai khoan (03/12): vang/la ->
+                # serious, khong crash.
+                "center_alert_level": normalize_center_alert_level(
+                    record.get("center_alert_level")),
             }
     return accounts
 
@@ -721,7 +737,8 @@ def load_center_config(root):
               "prune_near_full_fraction": DEFAULT_PRUNE_NEAR_FULL_FRACTION,
               "shared_links_open_to_all":
                   DEFAULT_SHARED_LINKS_OPEN_TO_ALL,
-              "file_store_dir": ""}
+              "file_store_dir": "",
+              "backup_dir": ""}
     if isinstance(data, dict):
         severe = data.get("overdue_severe_hours")
         if isinstance(severe, (int, float)) and not isinstance(severe, bool) \
@@ -748,6 +765,9 @@ def load_center_config(root):
         store_dir = data.get("file_store_dir")
         if isinstance(store_dir, str) and store_dir.strip():
             config["file_store_dir"] = store_dir.strip()
+        backup_dir = data.get("backup_dir")
+        if isinstance(backup_dir, str) and backup_dir.strip():
+            config["backup_dir"] = backup_dir.strip()
     return config
 
 
@@ -825,6 +845,21 @@ def validate_center_config_updates(updates):
                 _path, error = check_file_store_dir(raw)
                 if error is not None:
                     return None, error
+                clean[key] = raw.strip()
+        elif key == "backup_dir":
+            # (03/12) Rong = thu muc sao luu mac dinh
+            # ~/multibot/backups. Khac rong: duong dan tuyet doi,
+            # ton tai, ghi thu duoc (cung kiem nhu thu muc luu
+            # file) truoc khi luu.
+            if not isinstance(raw, str):
+                return None, "đường dẫn thư mục sao lưu không hợp lệ"
+            if not raw.strip():
+                clean[key] = ""
+            else:
+                _path, error = check_file_store_dir(raw)
+                if error is not None:
+                    return None, error.replace(
+                        "thư mục lưu file", "thư mục sao lưu")
                 clean[key] = raw.strip()
     return clean, None
 
@@ -2980,8 +3015,8 @@ class CenterStore:
                     if entry.name in seen_names:
                         continue
                     seen_names.add(entry.name)
-                    entries.append(entry)
-            for path in entries:
+                    entries.append((entry, directory))
+            for path, store_dir in entries:
                 name = path.name
                 if not name.endswith(".meta.json"):
                     continue
@@ -3006,6 +3041,12 @@ class CenterStore:
                     "task_id": (link or {}).get("task_id"),
                     "open_task_id": self._file_open_task_locked(
                         events, tasks, file_id),
+                    # (03/12) Vi tri luu that cua file: thu muc
+                    # chua sidecar + co phai thu muc mac dinh
+                    # center/files hay khong.
+                    "store_dir": str(store_dir),
+                    "store_is_default": (
+                        store_dir == self.center_dir / "files"),
                 })
             rows.sort(key=lambda item: item.get("uploaded_at") or "",
                       reverse=True)

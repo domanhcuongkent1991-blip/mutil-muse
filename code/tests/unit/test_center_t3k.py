@@ -329,7 +329,10 @@ class TestTokens34(unittest.TestCase):
                              ("--typing", "#16a34a")):
             self.assertEqual(light[token], value, token)
             self.assertNotIn(token, dark, token)
-        self.assertEqual(len(light), 34 + 4)
+        # (03/12/2026 — thiet ke MuseHub da duyet: them 5 token
+        # bo goc/bong mem --radius-sm/md/lg/pill + --shadow-soft,
+        # cung khong tinh vao 34 token bang §8.4.)
+        self.assertEqual(len(light), 34 + 4 + 5)
 
     def test_no_grid_or_glow_tokens(self):
         # Q8: lưới/phát sáng BỎ — token --grid/--glow không tồn tại.
@@ -565,9 +568,19 @@ class TestNoHardcodedColors(unittest.TestCase):
 
 class TestDarkFlat(unittest.TestCase):
     def test_box_shadow_only_mobile_tab_bar(self):
-        # Chỉ còn đúng 1 chỗ: bóng thanh tab mobile.
-        self.assertEqual(APP_CSS.count("box-shadow"), 1)
+        # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
+        # tiet che qua token --shadow-soft cho the/hop chat,
+        # thay quy tac "chi 1 bong thanh tab mobile" cua T3k;
+        # van cam phat sang/luoi o test ke ben.) Bong thanh tab
+        # mobile giu nguyen; moi box-shadow khac phai di qua
+        # token --shadow-soft.
         self.assertIn("0 4px 16px rgba(0, 0, 0, 0.25)", APP_CSS)
+        for line in APP_CSS.splitlines():
+            if "box-shadow:" in line:
+                self.assertTrue(
+                    "var(--shadow-soft)" in line
+                    or "0 4px 16px rgba(0, 0, 0, 0.25)" in line,
+                    line)
 
     def test_no_gradient_or_background_image(self):
         self.assertEqual(APP_CSS.count("linear-gradient"), 0)
@@ -941,7 +954,10 @@ class TestNoDecisionChange(unittest.TestCase):
 
     def test_font_and_radius_unchanged(self):
         self.assertIn("font-size: 18px; line-height: 1.55;", APP_CSS)
-        self.assertIn("border-radius: 16px;", APP_CSS)
+        # (03/12/2026 — bo goc 16px nay la token --radius-md,
+        # gia tri khong doi; thiet ke MuseHub da duyet.)
+        self.assertIn("--radius-md: 16px;", APP_CSS)
+        self.assertIn("border-radius: var(--radius-md);", APP_CSS)
         self.assertIn("h1 { font-size: 28px;", APP_CSS)
 
     def test_no_auto_theme_by_os_or_time(self):

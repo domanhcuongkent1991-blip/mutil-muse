@@ -88,7 +88,11 @@ ALERT_TTL_SECONDS = 1800
 BACKOFF_START_SECONDS = 10  # cho lui khi 429/5xx (goi giam tac 28/11)
 BACKOFF_MAX_SECONDS = 60
 ALERT_COOLDOWN_SECONDS = 1800
-ALERT_KINDS = ("cap_stuck", "auth")
+ALERT_DM_CAP_SECONDS = 6 * 3600  # tran cung 1 DM/loai/tai khoan/6 gio
+ALERT_LEVELS = ("serious", "all", "off")
+DEFAULT_ALERT_LEVEL = "serious"
+SERIOUS_CAP_STUCK_SECONDS = 3600  # muc serious: cap_stuck >60 phut moi DM
+ALERT_KINDS = ("cap_stuck", "auth", "wake_no_ack")
 MAX_BODY_LEN = 5000  # tin nhắn ≤ 5.000 ký tự Unicode (GC-19)
 MAX_NOTE_LEN = 5000  # note ≤ 5.000 ký tự Unicode (GC-19)
 # (FIXL giai doan 1, 22/11 — Q-FIXL-06/Q-FIXL-13)
@@ -233,7 +237,7 @@ def validate_message_row(row):
     if row.get("kind") == "bao-cao" and room not in (None, ROOM_CHUNG):
         errors.append("bao-cao chỉ ở khung chung (P5)")
     # (Fix gộp 21/11, §4.2 mục 7) Dòng cảnh báo mang trường "alert"
-    # ("cap_stuck"/"auth"); giá trị khác -> lỗi ngay lúc ghi.
+    # (cap_stuck/auth/wake_no_ack); giá trị khác -> lỗi ngay lúc ghi.
     alert = row.get("alert")
     if alert is not None and alert not in ALERT_KINDS:
         errors.append("alert phải là một trong %s" % (ALERT_KINDS,))
@@ -286,8 +290,8 @@ def enqueue_message(root, account_id, kind, body, task_id=None,
     """Ghi thêm 1 dòng gửi tin vào outbox. Raise ValueError nếu dòng
     không hợp lệ (kể cả kind=giao-viec — CẤM gửi tay). Trả về dòng.
 
-    (Fix gộp 21/11, §4.2 mục 7) ``alert`` ("cap_stuck"/"auth"):
-    dòng cảnh báo cho dispatcher/fetcher dùng — kind="hoi",
+    (Fix gộp 21/11, §4.2 mục 7) ``alert`` (cap_stuck/auth/
+    wake_no_ack): dòng cảnh báo cho dispatcher/fetcher dùng — kind="hoi",
     room="dm:<account_id>" của tài khoản đang kẹt, không task_id,
     body không chứa "@" (store tự tách mentions từ body). Dòng đã
     có sẵn ``created_at`` ISO để flush tính tuổi (TTL 30 phút).
@@ -780,9 +784,14 @@ def _record_transition_drop(root, account_id, task_id, to_status,
 # 401, dòng alert kẹt trong outbox và bị flush bỏ khi quá TTL).
 
 def _alert_paths(root, alert_kind):
-    """(file .jsonl, file dedup) cho 1 loại alert. Loại lạ -> lỗi."""
+    """(file .jsonl, file dedup) cho 1 loại alert. Loại lạ -> lỗi.
+
+    ``wake_no_ack`` dùng chung file cap để tab Cảnh báo hiện có
+    (đọc cap_alerts + auth_alerts) vẫn thấy cảnh báo làn worker
+    chết; trường ``alert`` trong dòng file vẫn là wake_no_ack.
+    """
     directory = Path(root) / "center"
-    if alert_kind == "cap_stuck":
+    if alert_kind in ("cap_stuck", "wake_no_ack"):
         return (directory / "cap_alerts.jsonl",
                 directory / "cap_alerts_reported.json")
     if alert_kind == "auth":
@@ -791,16 +800,161 @@ def _alert_paths(root, alert_kind):
     raise ValueError("loại alert không hợp lệ: %r" % (alert_kind,))
 
 
+def _normalize_alert_level(value):
+    if isinstance(value, str) and value in ALERT_LEVELS:
+        return value
+    return DEFAULT_ALERT_LEVEL
+
+
+def _alert_level(root, account_id):
+    """Mức báo lỗi của tài khoản từ health hub đã đồng bộ.
+
+    Hub trả kèm khóa ``center_alert_level`` (chấp nhận cả khóa
+    rút gọn ``alert_level`` nếu đường health dùng tên đó). File
+    thiếu/hỏng/khóa thiếu/giá trị lạ -> ``serious``.
+    """
+    data = read_json(Path(root) / "center_health"
+                     / ("%s.json" % account_id))
+    if isinstance(data, dict):
+        if "center_alert_level" in data:
+            return _normalize_alert_level(data.get("center_alert_level"))
+        if "alert_level" in data:
+            return _normalize_alert_level(data.get("alert_level"))
+    return DEFAULT_ALERT_LEVEL
+
+
+def _alert_subtype(alert_kind, dedup_key):
+    """Loại cảnh báo dùng cho mức serious + trần DM 6 giờ."""
+    if alert_kind == "auth":
+        return "auth"
+    if alert_kind == "wake_no_ack":
+        return "wake_no_ack"
+    prefix = str(dedup_key or "").split("|", 1)[0]
+    if prefix in ("cap_stuck", "slow", "blocked", "chat_rewake",
+                  "wake_no_ack", "auth"):
+        return prefix
+    return "cap_stuck"
+
+
+def _fingerprint_bucket(fingerprint):
+    """Bucket leo bậc trong fingerprint, hoặc None nếu không có.
+
+    Chỉ dạng ``...|b<N>`` (cap/slow/blocked) hoặc số cuối của
+    wake_no_ack mới là bucket. wake_id dạng chữ/số lẫn lộn không
+    được coi là leo bậc, nên đổi wake_id không phá cooldown.
+    """
+    if not isinstance(fingerprint, str):
+        return None
+    match = re.search(r"\|b(\d+)$", fingerprint)
+    if match:
+        return int(match.group(1))
+    if fingerprint.startswith("wake_no_ack|"):
+        match = re.search(r"\|(\d+)$", fingerprint)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _is_escalation(entry, fingerprint):
+    """True chỉ khi fingerprint mới có bucket cao hơn bucket cũ."""
+    new_bucket = _fingerprint_bucket(fingerprint)
+    if new_bucket is None or not isinstance(entry, dict):
+        return False
+    old_bucket = entry.get("bucket")
+    if not isinstance(old_bucket, int) or isinstance(old_bucket, bool):
+        old_bucket = _fingerprint_bucket(entry.get("fingerprint"))
+    return old_bucket is not None and new_bucket > old_bucket
+
+
+def _numeric(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    return None
+
+
+def _alert_duration_seconds(detail, entry, now):
+    """Thời lượng kẹt suy từ detail/entry để xét cap_stuck >60p."""
+    if isinstance(detail, dict):
+        wait = _numeric(detail.get("wait_seconds"))
+        if wait is not None:
+            return wait
+        consec = _numeric(detail.get("consec_cycles"))
+        if consec is not None:
+            return consec * 18
+    if isinstance(entry, dict):
+        first = _numeric(entry.get("first_epoch"))
+        if first is None:
+            first = _numeric(entry.get("epoch"))
+        if first is not None:
+            return max(0.0, now - first)
+    return 0.0
+
+
+def _blocked_dm_eligible(detail, fingerprint):
+    """Blocked chỉ DM khi lặp >=3 lần hoặc kẹt >60 phút."""
+    if isinstance(detail, dict):
+        count = _numeric(detail.get("blocked_count"))
+        if count is not None and count >= 3:
+            return True
+        age = _numeric(detail.get("blocked_age_seconds"))
+        if age is not None and age > SERIOUS_CAP_STUCK_SECONDS:
+            return True
+        if count is not None or age is not None:
+            return False
+    bucket = _fingerprint_bucket(fingerprint)
+    return bucket is not None and bucket >= 3
+
+
+def _dm_allowed_by_level(level, subtype, detail, entry, now,
+                         fingerprint):
+    if level == "off":
+        return False
+    if subtype == "blocked" and not _blocked_dm_eligible(
+            detail, fingerprint):
+        return False
+    if level == "all":
+        return True
+    # serious (mặc định): chỉ auth, wake_no_ack, cap_stuck >60p.
+    if subtype in ("auth", "wake_no_ack"):
+        return True
+    if subtype == "cap_stuck":
+        return _alert_duration_seconds(detail, entry, now) \
+            > SERIOUS_CAP_STUCK_SECONDS
+    return False
+
+
+def _dm_cap_path(root):
+    return Path(root) / "center" / "alert_dm_state.json"
+
+
+def _dm_cap_allows(root, account_id, subtype, now):
+    state = read_json(_dm_cap_path(root))
+    if not isinstance(state, dict):
+        return True
+    last = _numeric(state.get("%s|%s" % (account_id, subtype)))
+    return last is None or now - last >= ALERT_DM_CAP_SECONDS
+
+
+def _record_dm_sent(root, account_id, subtype, now):
+    state = read_json(_dm_cap_path(root))
+    if not isinstance(state, dict):
+        state = {}
+    state["%s|%s" % (account_id, subtype)] = now
+    atomic_write_json(_dm_cap_path(root), state)
+
+
 def record_alert(root, account_id, alert_kind, dedup_key, text,
                  detail=None, now=None, fingerprint=None):
-    """Ghi 1 alert: 1 dòng vào file alert (kênh chính) + 1 DM
-    kind="hoi" vào outbox (room="dm:<account_id>" của chính tài
-    khoản này — 1 VM = 1 tài khoản; body không chứa "@").
+    """Ghi 1 alert vào file (kênh chính) và xét DM theo mức báo lỗi.
 
-    Dedup theo ``dedup_key`` trong 30 phút: trong cooldown thì
-    không ghi gì thêm, trả về False. Hết cooldown (hoặc entry đã
-    bị xóa khi re-arm) thì ghi lại, trả về True. Enqueue DM lỗi
-    (vd outbox hỏng) thì file alert vẫn có — file là kênh chính.
+    Dedup theo ``dedup_key``: cùng fingerprint thì không ghi lại;
+    cooldown 30 phút áp cho mọi alert, fingerprint khác chỉ phá
+    cooldown khi bucket tăng thật. Khi alert được ghi, file luôn
+    có dòng; DM chỉ enqueue khi mức ``center_alert_level`` cho
+    phép, blocked đã đủ điều kiện leo thang, và chưa chạm trần
+    cứng 1 DM/loại/tài khoản/6 giờ. Trả về True khi file được ghi.
     """
     ids.validate_bot_id(account_id)
     if now is None:
@@ -811,17 +965,14 @@ def record_alert(root, account_id, alert_kind, dedup_key, text,
         reported = {}
     entry = reported.get(dedup_key)
     if isinstance(entry, dict):
-        # (Sua 28/11) Canh bao theo chuyen trang thai: cung van tay
-        # thi khong gui lai du het cooldown; van tay doi (leo bac)
-        # thi gui ngay.
         if fingerprint is not None \
                 and entry.get("fingerprint") == fingerprint:
             return False
-        epoch = entry.get("epoch")
-        if fingerprint is None and isinstance(epoch, (int, float)) \
-                and not isinstance(epoch, bool) \
-                and now - epoch < ALERT_COOLDOWN_SECONDS:
+        epoch = _numeric(entry.get("epoch"))
+        if epoch is not None and now - epoch < ALERT_COOLDOWN_SECONDS \
+                and not _is_escalation(entry, fingerprint):
             return False
+    subtype = _alert_subtype(alert_kind, dedup_key)
     alert = {
         "at": epoch_to_iso(now),
         "account_id": account_id,
@@ -832,23 +983,41 @@ def record_alert(root, account_id, alert_kind, dedup_key, text,
     if isinstance(detail, dict) and detail:
         alert["detail"] = detail
     append_jsonl(alerts_path, alert)
-    reported[dedup_key] = {"at": epoch_to_iso(now), "epoch": now,
-                           "fingerprint": fingerprint}
+    first_epoch = now
+    if isinstance(entry, dict):
+        first_epoch = _numeric(entry.get("first_epoch"))
+        if first_epoch is None:
+            first_epoch = _numeric(entry.get("epoch"))
+        if first_epoch is None:
+            first_epoch = now
+    reported[dedup_key] = {
+        "at": epoch_to_iso(now), "epoch": now,
+        "first_epoch": first_epoch,
+        "fingerprint": fingerprint,
+        "bucket": _fingerprint_bucket(fingerprint),
+        "subtype": subtype,
+    }
     atomic_write_json(reported_path, reported)
-    try:
-        enqueue_message(root, account_id, "hoi", text,
-                        room="dm:%s" % account_id, alert=alert_kind)
-    except Exception as exc:  # noqa: BLE001 - DM best-effort, file đã ghi
-        print("center_outbox record_alert: khong enqueue duoc DM "
-              "alert=%s (%s: %s)"
-              % (alert_kind, type(exc).__name__, exc), file=sys.stderr,
-              flush=True)
+    level = _alert_level(root, account_id)
+    if _dm_allowed_by_level(level, subtype, detail, entry, now,
+                            fingerprint) \
+            and _dm_cap_allows(root, account_id, subtype, now):
+        try:
+            enqueue_message(root, account_id, "hoi", text,
+                            room="dm:%s" % account_id, alert=alert_kind)
+            _record_dm_sent(root, account_id, subtype, now)
+        except Exception as exc:  # noqa: BLE001 - DM best-effort, file đã ghi
+            print("center_outbox record_alert: khong enqueue duoc DM "
+                  "alert=%s (%s: %s)"
+                  % (alert_kind, type(exc).__name__, exc), file=sys.stderr,
+                  flush=True)
     return True
 
 
 def clear_alert_reported(root, alert_kind, dedup_key):
     """Xóa 1 entry dedup (luật re-arm): hết kẹt / hết lỗi mã thì
-    đợt kẹt/lỗi mới sau đó lại báo (không bị cooldown đợt cũ chặn).
+    đợt kẹt/lỗi mới sau đó lại ghi file (không bị fingerprint đợt
+    cũ chặn). Trần DM 6 giờ là trần cứng riêng, không reset ở đây.
     Không có entry thì không làm gì."""
     _alerts_path, reported_path = _alert_paths(root, alert_kind)
     reported = read_json(reported_path)

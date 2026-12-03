@@ -174,11 +174,12 @@ class TestStoreFiles(unittest.TestCase):
                 "f-*")) if (Path(self.tmp.name) / "data" / "center"
                             / "files").exists() else [], [])
 
-    def test_file_limits_are_50mb_and_2gb(self):
-        # Khoa gioi han quyet 20/11 (sua Q-C7 cu 19/11: 10 MB + 500 MB).
-        self.assertEqual(center_store.MAX_FILE_BYTES, 50 * 1024 * 1024)
+    def test_file_limits_are_200mb_and_4gb(self):
+        # Khoa gioi han: 200 MB/file + kho 4 GB (chu nhan duyet
+        # 02/12/2026, thay muc 50 MB + 2 GB quyet 20/11).
+        self.assertEqual(center_store.MAX_FILE_BYTES, 200 * 1024 * 1024)
         self.assertEqual(center_store.MAX_FILE_STORE_BYTES,
-                         2 * 1024 * 1024 * 1024)
+                         4 * 1024 * 1024 * 1024)
 
     def test_save_file_exactly_50mb_ok(self):
         # Bien: dung 50 MB thi qua (chi hon 50 MB moi bi tu choi).
@@ -927,14 +928,14 @@ class TestUiSendFile(T3bUiFixture):
             "/center/messages", session_cookie, csrf,
             [("body", "file to")], [("file", "lon.bin", big)])
         self.assertEqual(resp.status, 400)
-        self.assertIn("quá 50 MB", resp.body.decode())
+        self.assertIn("quá 200 MB", resp.body.decode())
         self.assertEqual(self.center.read_events(), [])
 
-    def test_center_chat_form_shows_50mb_hint(self):
+    def test_center_chat_form_shows_200mb_hint(self):
         session_cookie, _ = self.login()
         resp = self.get("/", session_cookie, query={"tab": ["chat"]})
         self.assertEqual(resp.status, 200)
-        self.assertIn("Tối đa 50 MB/file", resp.body.decode())
+        self.assertIn("Tối đa 200 MB/file", resp.body.decode())
 
     def test_send_file_store_full_rejected_with_warning(self):
         session_cookie, csrf = self.login()
@@ -986,15 +987,20 @@ class TestUiChatCssJs(T3bUiFixture):
         self.assertIn("#ede7f6", APP_CSS)  # nền tím nhạt (chủ nhân)
         self.assertIn("#e3e3e2", APP_CSS)  # nền xám (tài khoản)
         self.assertIn("max-width: 85%", APP_CSS)
-        self.assertIn("border-radius: 16px", APP_CSS)
+        # (03/12/2026 — bo goc 16px nay la token --radius-md.)
+        self.assertIn("border-radius: var(--radius-md)", APP_CSS)
         self.assertIn(".center-chat-form", APP_CSS)
         self.assertIn("position: sticky", APP_CSS)
         self.assertIn("bottom: 0", APP_CSS)
         self.assertIn(".center-file-chip", APP_CSS)
         self.assertIn(".chat-form-row", APP_CSS)
-        # Không thêm bóng đổ mới: chỉ còn đúng 1 box-shadow cũ (bóng
-        # thanh tab mobile, thiết kế cho phép).
-        self.assertEqual(APP_CSS.count("box-shadow"), 1)
+        # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
+        # qua token --shadow-soft + bong thanh tab mobile cu;
+        # khong bong ghi cung nao khac.)
+        for line in APP_CSS.splitlines():
+            if "box-shadow:" in line:
+                self.assertTrue("var(--shadow-soft)" in line
+                                or "0 4px 16px" in line, line)
 
     def test_js_autoscroll_and_file_label(self):
         # (v0.6.0, T3i) Tu cuon theo hop chat co dinh (khong con

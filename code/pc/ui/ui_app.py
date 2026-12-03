@@ -36,7 +36,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from pc.center import center_store
 from pc.ui import transfers, ui_auth, ui_pages, ui_static, ui_store
@@ -512,8 +512,32 @@ class UiApp:
         end = body.find(b'">', len(prefix))
         if end < 0:
             return response
-        response.body = (prefix + data_theme.encode("ascii")
-                         + body[end:])
+        body = prefix + data_theme.encode("ascii") + body[end:]
+        # Chuan hoa nut chuyen sang/toi tren topbar theo theme da
+        # luu (03/12/2026): layout ve theo tham so theme (mac dinh
+        # sang) nen trang thai is-active/aria-pressed phai khop
+        # theme that tai day — cung ly do tang response nay thang
+        # gia tri layout ve ra. Hai the nut co dang co dinh do
+        # layout sinh ra; thay dung 2 chuoi mo the.
+        light_on = (b'<button class="theme-toggle-btn is-active" '
+                    b'aria-pressed="true" type="submit" name="theme" '
+                    b'value="light">')
+        light_off = (b'<button class="theme-toggle-btn" '
+                     b'aria-pressed="false" type="submit" name="theme" '
+                     b'value="light">')
+        dark_on = (b'<button class="theme-toggle-btn is-active" '
+                   b'aria-pressed="true" type="submit" name="theme" '
+                   b'value="dark">')
+        dark_off = (b'<button class="theme-toggle-btn" '
+                    b'aria-pressed="false" type="submit" name="theme" '
+                    b'value="dark">')
+        if theme == "dark":
+            body = body.replace(light_on, light_off)
+            body = body.replace(dark_off, dark_on)
+        else:
+            body = body.replace(dark_on, dark_off)
+            body = body.replace(light_off, light_on)
+        response.body = body
         return response
 
     def _session(self, request):
@@ -2136,7 +2160,11 @@ class UiApp:
                 query=query_values[0] if query_values else "",
                 uploader=uploader_values[0] if uploader_values else "",
                 page=page,
-                notice=notice_values[0] if notice_values else None)))
+                notice=notice_values[0] if notice_values else None,
+                current_store_dir=(
+                    center_store.load_center_config(self.root).get(
+                        "file_store_dir")
+                    or str(self.root / "data" / "center" / "files")))))
 
     def _handle_center_files_delete(self, request, session):
         """(02/12) POST /center/files/delete — xoa tung file
@@ -3001,6 +3029,42 @@ class UiApp:
                     "ok", account_id=account_id)
         return self._with_security(Response.redirect("/accounts"))
 
+
+    def _handle_center_alert_level(self, request, session, account_id):
+        """POST: doi muc bao loi van hanh cua 1 tai khoan (03/12).
+
+        Muc: "serious" (mac dinh), "all", "off" (tat han DM, chi
+        ghi tab Canh bao). Form POST + CSRF; gia tri khac -> trang
+        loi, khong ghi. Audit ``center_alert_level_change``."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        level = request.form_value("level").strip()
+        if level not in ("serious", "all", "off"):
+            return self._center_account_error(
+                session, "Mức báo lỗi không hợp lệ.")
+        account_map = ui_store.read_accounts(self.root).get("accounts") or {}
+        record = account_map.get(account_id) or {}
+        before = record.get("center_alert_level")
+        if before not in ("serious", "all", "off"):
+            before = "serious"
+
+        def _set(data):
+            if account_id in data["accounts"]:
+                data["accounts"][account_id][
+                    "center_alert_level"] = level
+
+        ui_store.modify_accounts(self.root, _set)
+        self._audit(request.client_ip, "center_alert_level_change",
+                    None,
+                    {"account_id": account_id,
+                     "center_alert_level": before},
+                    {"account_id": account_id,
+                     "center_alert_level": level},
+                    "ok", account_id=account_id)
+        return self._with_security(Response.redirect("/accounts"))
+
     def _handle_center_resume(self, request, session, account_id):
         """POST: bật lại sau tạm ngưng — chỉ bật cờ, GIỮ mã cũ (bật
         lại là chạy ngay). Từ chối khi chưa có mã (tránh cờ true mà
@@ -3677,6 +3741,8 @@ class UiApp:
                                                 else "Chỉ chủ nhân")),
         "file_store_dir": ("Thư mục lưu file",
                            lambda v: v or "Mặc định (center/files)"),
+        "backup_dir": ("Thư mục sao lưu",
+                       lambda v: v or "Mặc định (~/multibot/backups)"),
     }
 
     def _handle_settings_center(self, request, session):
@@ -3700,6 +3766,10 @@ class UiApp:
         # chu nhan quay ve mac dinh duoc.
         if request.form_value("file_store_dir", None) is not None:
             raw["file_store_dir"] = request.form_value("file_store_dir")
+        # (03/12) Thu muc sao luu: rong = mac dinh
+        # ~/multibot/backups, van ghi de quay ve mac dinh duoc.
+        if request.form_value("backup_dir", None) is not None:
+            raw["backup_dir"] = request.form_value("backup_dir")
         # Khóa lạ trong form -> từ chối toàn bộ (kể cả khóa của đợt
         # sau chưa thiết kế — tránh ghi lặng lẽ giá trị không ai đọc).
         for key in request.form:
@@ -3707,7 +3777,8 @@ class UiApp:
                 continue
             if key not in ("prune_day", "prune_retention_days",
                            "prune_near_full_pct", "overdue_severe_hours",
-                           "shared_links_open_to_all", "file_store_dir"):
+                           "shared_links_open_to_all", "file_store_dir",
+                           "backup_dir"):
                 return self._with_security(Response.text(
                     400, "khóa không hợp lệ: %s" % key))
         updates = {}
@@ -3736,6 +3807,8 @@ class UiApp:
                     raw["shared_links_open_to_all"] == "1"
             if "file_store_dir" in raw:
                 updates["file_store_dir"] = raw["file_store_dir"]
+            if "backup_dir" in raw:
+                updates["backup_dir"] = raw["backup_dir"]
         except ValueError as exc:
             return self._with_security(Response.text(400, str(exc)))
         clean, error = center_store.validate_center_config_updates(updates)
@@ -3766,7 +3839,7 @@ class UiApp:
             anchor = "#nhom-qua-han"
         elif set(clean) == {"shared_links_open_to_all"}:
             anchor = "#nhom-link-chung"
-        elif set(clean) == {"file_store_dir"}:
+        elif set(clean) <= {"file_store_dir", "backup_dir"}:
             anchor = "#nhom-file"
         else:
             anchor = "#nhom-don-dep"
@@ -4007,8 +4080,21 @@ class UiApp:
                     "next": request.form_value("next")}
         action = data.get("action") or ""
         next_url = data.get("next") or ""
-        if not next_url.startswith("/"):
+        if not next_url.startswith("/") or next_url.startswith("//"):
+            # Nut chuyen sang/toi tren topbar (03/12/2026) khong
+            # mang next (layout khong biet URL hien tai): quay lai
+            # dung trang dang dung theo Referer cung nguon, chi
+            # lay path+query noi bo; khong co Referer hop le thi
+            # ve trang chu nhu cu.
             next_url = "/"
+            referer = request.headers.get("referer", "")
+            if referer:
+                parts = urlsplit(referer)
+                if parts.path.startswith("/") \
+                        and not parts.path.startswith("//"):
+                    next_url = parts.path
+                    if parts.query:
+                        next_url += "?" + parts.query
         if action == "set-theme":
             # Công tắc theme (v0.6.0, T3k — frag-04 §3.3): chỉ nhận
             # "light"/"dark" (POST theme=hades KHÔNG hợp lệ); giá trị
@@ -5150,6 +5236,10 @@ class UiApp:
                 "discussion_enabled": bool(
                     record.get("center_discussion_enabled", True)),
                 "chat_color": record.get("chat_color") or "",
+                "alert_level": (
+                    record.get("center_alert_level")
+                    if record.get("center_alert_level") in (
+                        "serious", "all", "off") else "serious"),
             }
         return self._with_security(Response.html(
             200,
@@ -5239,6 +5329,9 @@ class UiApp:
             return self._handle_center_pause(request, session, account_id)
         if rest == "/center/discussion":
             return self._handle_center_discussion(
+                request, session, account_id)
+        if rest == "/center/alert-level":
+            return self._handle_center_alert_level(
                 request, session, account_id)
         if rest == "/center/resume":
             return self._handle_center_resume(request, session, account_id)
