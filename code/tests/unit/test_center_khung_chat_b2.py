@@ -37,18 +37,30 @@ def _css_block(css, selector):
 
 
 def _media_block(css, query):
-    """Khoi @media(query) { ... } — lay den dau ngoac dong tuong ung."""
-    start = css.index(query)
-    open_brace = css.index("{", start)
-    depth = 0
-    for i in range(open_brace, len(css)):
-        if css[i] == "{":
-            depth += 1
-        elif css[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return css[open_brace + 1:i]
-    return ""
+    """Khoi @media(query) { ... } — gop tat ca khoi khop truy van
+    (GD1 03/12/2026: cung truy van xuat hien o ca thanh ben lan
+    khung chat)."""
+    blocks = []
+    start = 0
+    while True:
+        try:
+            start = css.index(query, start)
+        except ValueError:
+            break
+        open_brace = css.index("{", start)
+        depth = 0
+        for i in range(open_brace, len(css)):
+            if css[i] == "{":
+                depth += 1
+            elif css[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(css[open_brace + 1:i])
+                    start = i + 1
+                    break
+        else:
+            break
+    return "\n".join(blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +153,11 @@ class TestB2ChatBoxHeight(unittest.TestCase):
             re.search(r"\.center-chat-section\s+h2\s*\{[^}]*"
                       r"display\s*:\s*none", APP_CSS))
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
-        self.assertNotIn("display: none", block)
+        # (GD1 03/12/2026: khoi >=721px nay con quy tac an nhan
+        # thanh ben o dang bieu tuong — chi cam an phan tu chat.)
+        for hidden in re.findall(r"([^{}]+)\{\s*display:\s*none", block):
+            self.assertNotIn("center-chat", hidden)
+            self.assertNotIn("#center-chat", hidden)
 
 
 # ---------------------------------------------------------------------------

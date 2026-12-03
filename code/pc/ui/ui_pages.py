@@ -85,21 +85,27 @@ def _one_decimal(value):
 
 
 def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
-           theme="light"):
+           theme="light", active_nav=""):
     """Khung trang đầy đủ: CSS/JS từ /static (cùng nguồn).
 
     ``csrf_token`` (token của phiên) được gắn vào form đăng xuất;
     trang đăng nhập dùng ``show_topbar=False`` nên không cần.
-    ``body_class="has-tabs"`` dành cho trang chính: chừa chỗ cho
-    thanh tab cố định dưới màn hình điện thoại.
+    ``body_class="has-tabs"`` dành cho trang chính: thanh bên do
+    fragment render (huy hiệu cập nhật theo polling); các trang còn
+    lại layout tự render thanh bên + thanh đáy, ``active_nav`` đánh
+    dấu mục Quản trị đang mở (accounts/files/settings).
     ``theme`` (v0.6.0, T3k — phong cách C): "light" (Sáng Superhuman,
-    mặc định) hoặc "dark" (Tối Hades) -> ``data-theme="light"`` hoặc
-    ``data-theme="hades"`` trên thẻ <html>; giá trị lạ -> "light".
-    Trang thiếu data-theme thì CSS mặc định về Superhuman (do :root
-    là sáng) — lớp dự phòng, không phải đường chính.
+    mặc định), "dark" (Tối Hades) hoặc "system" (tự động, GĐ1) ->
+    ``data-theme`` tương ứng trên thẻ <html>; giá trị lạ -> "light".
+    Thẻ html còn mang thuộc tính giao diện mặc định (data-accent,
+    data-bg, data-font, data-density, data-radius, data-glass,
+    data-sidebar); tầng response viết lại theo khóa đã lưu phía máy
+    chủ. Trang thiếu data-theme thì CSS mặc định về Superhuman (do
+    :root là sáng) — lớp dự phòng, không phải đường chính.
     """
     data_theme = ui_data_theme(theme)
     topbar = ""
+    sidebar = ""
     if show_topbar:
         csrf_input = ""
         if csrf_token:
@@ -107,6 +113,33 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
                 '<input type="hidden" name="csrf_token" value="%s">'
                 % esc(csrf_token)
             )
+        # Truong an nhap chat cho form doi giao dien/thanh ben
+        # (GD1): APP_JS chep textarea + phong hien tai truoc khi
+        # gui; server chi luu nhap khi draft_copied = "1" (JS tat
+        # thi giu nguyen ban nhap da luu).
+        draft_fields = (
+            '<input type="hidden" name="draft" value="">'
+            '<input type="hidden" name="draft_copied" value="">'
+            '<input type="hidden" name="room" value="">'
+        )
+        # Nut thu/mo thanh ben (GD1): form POST set-sidebar, nut
+        # 44px aria-expanded o dau thanh tren; tang response chuan
+        # hoa trang thai + chen ``next`` = URL hien tai nhu form
+        # theme. Mac dinh layout ve trang thai mo (rail=false).
+        sidebar_toggle = ""
+        if csrf_token:
+            sidebar_toggle = (
+                '<form class="sidebar-toggle prefs-draft-form" '
+                'method="post" action="/api/ui-prefs">'
+                "%s"
+                '<input type="hidden" name="action" '
+                'value="set-sidebar">'
+                "%s"
+                '<button class="sidebar-toggle-btn" type="submit" '
+                'name="sidebar" value="rail" aria-expanded="true" '
+                'aria-label="Thu gọn thanh điều hướng">≡</button>'
+                "</form>"
+            ) % (csrf_input, draft_fields)
         # Nut chuyen sang/toi tren topbar (03/12/2026 — chu nhan
         # duyet thiet ke MuseHub + yeu cau cho chuyen UI sang/toi
         # de thay): form POST thuong toi /api/ui-prefs
@@ -121,13 +154,16 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         # Giao dien trong Cai dat giu nguyen.
         theme_toggle = ""
         if csrf_token:
-            light_active = theme != "dark"
+            light_active = theme == "light"
+            dark_active = theme == "dark"
             theme_toggle = (
-                '<form class="theme-toggle" method="post" '
+                '<form class="theme-toggle prefs-draft-form" '
+                'method="post" '
                 'action="/api/ui-prefs" '
                 'aria-label="Chuyển giao diện sáng tối">'
                 "%s"
                 '<input type="hidden" name="action" value="set-theme">'
+                "%s"
                 '<button class="theme-toggle-btn%s" '
                 'aria-pressed="%s" type="submit" name="theme" '
                 'value="light">Sáng</button>'
@@ -137,13 +173,16 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
                 "</form>"
             ) % (
                 csrf_input,
+                draft_fields,
                 " is-active" if light_active else "",
                 "true" if light_active else "false",
-                "" if light_active else " is-active",
-                "false" if light_active else "true",
+                " is-active" if dark_active else "",
+                "true" if dark_active else "false",
             )
         topbar = (
             '<div class="topbar">'
+            "%s"
+            '<span class="topbar-title">%s</span>'
             '<span class="fresh" id="data-freshness"></span>'
             '<span class="fresh is-hidden" id="stale-warning">'
             '<span class="chip yellow">Dữ liệu có thể đã cũ</span></span>'
@@ -154,20 +193,28 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
             "%s"
             '<button class="small" type="submit">Đăng xuất</button>'
             "</form></div>"
-        ) % (theme_toggle, csrf_input)
+        ) % (sidebar_toggle, esc(title), theme_toggle, csrf_input)
+        if body_class != "has-tabs":
+            sidebar = sidebar_nav_html(active_nav)
+    classes = body_class
+    if sidebar:
+        classes = (classes + " has-sidebar").strip()
     body_attr = ""
-    if body_class:
-        body_attr = ' class="%s"' % esc(body_class)
+    if classes:
+        body_attr = ' class="%s"' % esc(classes)
     return (
-        "<!DOCTYPE html>\n<html lang=\"vi\" data-theme=\"%s\">\n<head>\n"
+        "<!DOCTYPE html>\n<html lang=\"vi\" data-theme=\"%s\" "
+        "data-accent=\"tim\" data-bg=\"none\" data-font=\"vua\" "
+        "data-density=\"thoang\" data-radius=\"vua\" "
+        "data-glass=\"vua\" data-sidebar=\"open\">\n<head>\n"
         "<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, "
         "initial-scale=1\">\n"
         "<title>%s</title>\n"
         "<link rel=\"stylesheet\" href=\"/static/app.css\">\n"
         "<script src=\"/static/app.js\" defer></script>\n"
-        "</head>\n<body%s>\n%s\n%s\n</body>\n</html>"
-        % (esc(data_theme), esc(title), body_attr, topbar, body)
+        "</head>\n<body%s>\n%s\n%s\n%s\n</body>\n</html>"
+        % (esc(data_theme), esc(title), body_attr, sidebar, topbar, body)
     )
 
 
@@ -175,11 +222,14 @@ def ui_data_theme(theme):
     """Ánh xạ khóa theme đã lưu sang giá trị data-theme.
 
     "light" -> "light" (Sáng Superhuman); "dark" -> "hades" (Tối
-    Hades). Giá trị lạ/thiếu -> "light" (SPEC TT24; POST
-    theme=hades KHÔNG hợp lệ, chỉ nhận "light"/"dark").
+    Hades); "system" -> "system" (tự động theo prefers-color-scheme,
+    GĐ1). Giá trị lạ/thiếu -> "light" (SPEC TT24; POST
+    theme=hades KHÔNG hợp lệ).
     """
     if theme == "dark":
         return "hades"
+    if theme == "system":
+        return "system"
     return "light"
 
 
@@ -248,44 +298,161 @@ def _platform_badge(platform):
     return '<span class="plat">%s</span>' % esc(str(platform).upper())
 
 
-# Thứ tự tab cố định (V2 §1 + T3 v0.2.3 + T3i v0.6.0): Tất cả /
-# Trung tâm / Chat / Zalo / Telegram / Cảnh báo. Cài đặt chung KHÔNG
-# lên thanh tab (TT15). Tab Chat ngay sau tab Trung tâm (mô hình A,
-# ĐỔI Q-T3-05).
+# Thứ tự mục điều hướng cố định. (GĐ1 giao diện toàn bộ, 03/12/2026:
+# thanh tab ngang thành thanh bên theo nhóm Điều hành / Kênh / Quản
+# trị — thứ tự data-tab mới: all, center, chat, alerts, zalo,
+# telegram.) Mục Quản trị (Tài khoản/Kho file/Cài đặt) là link
+# thường, KHÔNG mang data-tab (không phải tab của trang chính).
 TABS = (("all", "Tất cả"), ("center", "Trung tâm"), ("chat", "Chat"),
-        ("zalo", "Zalo"), ("telegram", "Telegram"),
-        ("alerts", "Cảnh báo"))
+        ("alerts", "Cảnh báo"), ("zalo", "Zalo"),
+        ("telegram", "Telegram"))
+
+# Biểu tượng SVG nét (aria-hidden; nhãn chữ + aria-label gánh ý
+# nghĩa, trạng thái thu gọn vẫn nhận ra mục đang chọn bằng nền +
+# viền trái, không chỉ bằng màu).
+_NAV_ICONS = {
+    "all": ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="2" aria-hidden="true">'
+            '<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" '
+            'width="8" height="8"/><rect x="3" y="13" width="8" '
+            'height="8"/><rect x="13" y="13" width="8" height="8"/></svg>'),
+    "center": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+               'fill="none" stroke="currentColor" stroke-width="2" '
+               'aria-hidden="true"><circle cx="12" cy="12" r="9"/>'
+               '<circle cx="12" cy="12" r="3"/></svg>'),
+    "chat": ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
+             'stroke="currentColor" stroke-width="2" aria-hidden="true">'
+             '<rect x="3" y="5" width="18" height="14"/>'
+             '<path d="M3 7l9 6 9-6"/></svg>'),
+    "alerts": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+               'fill="none" stroke="currentColor" stroke-width="2" '
+               'aria-hidden="true"><path d="M12 3L2 21h20z"/>'
+               '<path d="M12 10v5M12 18v.5"/></svg>'),
+    "zalo": ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" '
+             'stroke="currentColor" stroke-width="2" aria-hidden="true">'
+             '<path d="M4 4h16v12H9l-5 4z"/></svg>'),
+    "telegram": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+                 'fill="none" stroke="currentColor" stroke-width="2" '
+                 'aria-hidden="true"><path d="M22 2L11 13"/>'
+                 '<path d="M22 2l-7 20-4-9-9-4z"/></svg>'),
+    "accounts": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+                 'fill="none" stroke="currentColor" stroke-width="2" '
+                 'aria-hidden="true"><circle cx="12" cy="8" r="4"/>'
+                 '<path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'),
+    "files": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+              'fill="none" stroke="currentColor" stroke-width="2" '
+              'aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg>'),
+    "settings": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+                 'fill="none" stroke="currentColor" stroke-width="2" '
+                 'aria-hidden="true"><circle cx="12" cy="12" r="3"/>'
+                 '<path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3'
+                 'M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>'),
+}
+
+# Nhóm thanh bên: (tên nhóm, [(khóa, nhãn, href, là-tab?)]).
+_SIDEBAR_GROUPS = (
+    ("Điều hành", (("all", "Tất cả", "/?tab=all", True),
+                   ("center", "Trung tâm", "/?tab=center", True),
+                   ("chat", "Chat", "/?tab=chat", True),
+                   ("alerts", "Cảnh báo", "/?tab=alerts", True))),
+    ("Kênh", (("zalo", "Zalo", "/?tab=zalo", True),
+              ("telegram", "Telegram", "/?tab=telegram", True))),
+    ("Quản trị", (("accounts", "Tài khoản", "/accounts", False),
+                  ("files", "Kho file", "/center/files", False),
+                  ("settings", "Cài đặt", "/settings", False))),
+)
+
+
+def _nav_badges(key, open_alert_count, overdue_task_count,
+                center_unread_total, center_has_mention):
+    badge = ""
+    if key == "alerts" and open_alert_count:
+        badge = ' <span class="badge">%d</span>' % open_alert_count
+    if key == "center" and overdue_task_count:
+        badge = ' <span class="badge">%d</span>' % overdue_task_count
+    if key == "chat":
+        if center_unread_total:
+            badge = (' <span class="badge" '
+                     'data-chat-unread-badge>%d</span>'
+                     % center_unread_total)
+        if center_has_mention:
+            badge += (' <span class="badge badge--mention" '
+                      'data-chat-mention-badge>@</span>')
+    return badge
+
+
+def sidebar_nav_html(active_key, open_alert_count=0,
+                     overdue_task_count=0, center_unread_total=0,
+                     center_has_mention=False):
+    """Thanh bên + thanh đáy mobile render phía máy chủ (link thường,
+    không chuyển trang bằng JS).
+
+    Thanh bên (desktop/tablet): nhóm Điều hành / Kênh / Quản trị;
+    mục tab giữ ``data-tab`` + huy hiệu như thanh tab cũ (Cảnh báo:
+    cảnh báo đang mở chưa xác nhận — chỉ tín hiệu phía máy tính,
+    UI5; Trung tâm: việc quá hạn; Chat: tổng chưa đọc + "@").
+    Thanh đáy (mobile ≤720px): 5 mục Tất cả / Trung tâm / Chat /
+    Cảnh báo / Khác (Khác -> Cài đặt; đang ở trang ngoài 4 mục đầu
+    thì Khác sáng). Cùng một DOM cho cả 2 trạng thái thanh bên —
+    thu/mở chỉ đổi CSS theo ``data-sidebar``.
+    """
+    parts = []
+    for group_label, items in _SIDEBAR_GROUPS:
+        parts.append('<div class="side-group">%s</div>' % esc(group_label))
+        for key, label, href, is_tab in items:
+            badge = _nav_badges(key, open_alert_count,
+                                overdue_task_count, center_unread_total,
+                                center_has_mention)
+            icon = ('<span class="tab-icon">%s</span>'
+                    % _NAV_ICONS.get(key, ""))
+            label_html = '<span class="tab-label">%s</span>' % esc(label)
+            if is_tab:
+                cls = "tab active" if key == active_key else "tab"
+                parts.append(
+                    '<a class="%s" data-tab="%s" href="%s" '
+                    'aria-label="%s" title="%s">%s%s%s</a>'
+                    % (cls, key, esc(href), esc(label), esc(label),
+                       icon, label_html, badge))
+            else:
+                cls = ("side-link is-active" if key == active_key
+                       else "side-link")
+                parts.append(
+                    '<a class="%s" href="%s" aria-label="%s" '
+                    'title="%s">%s%s%s</a>'
+                    % (cls, esc(href), esc(label), esc(label),
+                       icon, label_html, badge))
+    sidebar = ('<nav class="tabs" aria-label="Điều hướng chính">%s</nav>'
+               % "".join(parts))
+    bottom_items = (("all", "Tất cả", "/?tab=all"),
+                    ("center", "Trung tâm", "/?tab=center"),
+                    ("chat", "Chat", "/?tab=chat"),
+                    ("alerts", "Cảnh báo", "/?tab=alerts"),
+                    ("settings", "Khác", "/settings"))
+    bottom_parts = []
+    for key, label, href in bottom_items:
+        if key == "settings":
+            active = active_key not in ("all", "center", "chat",
+                                        "alerts")
+        else:
+            active = key == active_key
+        cls = "bottom-link is-active" if active else "bottom-link"
+        badge = _nav_badges(key, open_alert_count, overdue_task_count,
+                            center_unread_total, center_has_mention)
+        bottom_parts.append(
+            '<a class="%s" href="%s">%s%s</a>'
+            % (cls, esc(href), esc(label), badge))
+    bottom = ('<nav class="bottomnav" aria-label="Điều hướng di động">'
+              "%s</nav>" % "".join(bottom_parts))
+    return sidebar + bottom
 
 
 def tabs_nav_html(active_tab, open_alert_count=0, overdue_task_count=0,
                   center_unread_total=0, center_has_mention=False):
-    """Thanh tab render phía máy chủ (link thường, không chuyển tab
-    bằng JS). Huy hiệu trên tab Cảnh báo đếm cảnh báo đang mở chưa
-    xác nhận — chỉ tín hiệu phía máy tính (UI5). Huy hiệu trên tab
-    Trung tâm đếm việc quá hạn chưa xong — tính lại mỗi lần render
-    fragment, theo mẫu huy hiệu tab Cảnh báo (T3-NS-11). Huy hiệu
-    trên tab Chat (v0.6.0, T3i): tổng số tin chưa đọc mọi phòng +
-    huy hiệu "@" khi có tin tag chủ nhân chưa đọc."""
-    links = []
-    for key, label in TABS:
-        cls = "tab active" if key == active_tab else "tab"
-        badge = ""
-        if key == "alerts" and open_alert_count:
-            badge = ' <span class="badge">%d</span>' % open_alert_count
-        if key == "center" and overdue_task_count:
-            badge = ' <span class="badge">%d</span>' % overdue_task_count
-        if key == "chat":
-            if center_unread_total:
-                badge = (' <span class="badge" '
-                         'data-chat-unread-badge>%d</span>'
-                         % center_unread_total)
-            if center_has_mention:
-                badge += (' <span class="badge badge--mention" '
-                          'data-chat-mention-badge>@</span>')
-        links.append(
-            '<a class="%s" data-tab="%s" href="/?tab=%s">%s%s</a>'
-            % (cls, key, key, esc(label), badge))
-    return '<nav class="tabs" aria-label="Tab">%s</nav>' % "".join(links)
+    """Điều hướng của trang chính (GĐ1: thanh bên + thanh đáy thay
+    thanh tab ngang; giữ tên hàm + hợp đồng huy hiệu cũ)."""
+    return sidebar_nav_html(active_tab, open_alert_count,
+                            overdue_task_count, center_unread_total,
+                            center_has_mention)
 
 
 def node_toggle_form_html(key, collapsed, csrf_token, next_url):
@@ -2763,7 +2930,8 @@ def center_files_page_html(files, csrf_token, account_names,
         "Xóa các file đã chọn</button></div></form>"
     ) % (notice_html, current_store_html, esc(query),
          uploader_options, esc(csrf_token), rows, pager)
-    return layout("Kho file", body, csrf_token=csrf_token)
+    return layout("Kho file", body, csrf_token=csrf_token,
+                  active_nav="files")
 
 
 # Nhan tieng Viet cho ngay chay don (center.json: prune_day).
@@ -3082,7 +3250,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     ) % (toc, prune_group, file_group, overdue_group, alerts_group,
          interface_group, sync_group, link_chung_group)
     return layout("Cài đặt chung", body, csrf_token=csrf_token,
-                  theme=theme)
+                  theme=theme, active_nav="settings")
 
 
 def history_item_html(item, sync_mode, allowlist_chats, csrf_token, bot_id):
@@ -4215,7 +4383,8 @@ def accounts_page_html(accounts, grouped, bot_names, csrf_token,
         "Thêm tài khoản</a></div>"
         '<div class="cards">%s</div>'
     ) % cards_html
-    return layout("Tài khoản", body, csrf_token=csrf_token)
+    return layout("Tài khoản", body, csrf_token=csrf_token,
+                  active_nav="accounts")
 
 
 def account_form_html(values, errors, csrf_token, preview_id=None):

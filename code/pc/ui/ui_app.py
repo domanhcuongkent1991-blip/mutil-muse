@@ -24,6 +24,7 @@ Ranh giới cứng (05 §6 + SPEC F18/S6):
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import fcntl
 import hmac
@@ -256,6 +257,28 @@ def _safe_internal_next(value):
         if char == "\\" or ord(char) < 32 or char == " ":
             return ""
     return value
+
+
+def _html_open_tag(appearance):
+    """Thẻ mở <html> với thuộc tính giao diện đã lưu (GĐ1).
+
+    Giá trị lấy từ ``ui_store.load_ui_appearance`` (đã chuẩn hóa về
+    bảng đóng nên an toàn để chèn thẳng vào thuộc tính).
+    """
+    return (
+        '<!DOCTYPE html>\n<html lang="vi" data-theme="%s" '
+        'data-accent="%s" data-bg="%s" data-font="%s" '
+        'data-density="%s" data-radius="%s" data-glass="%s" '
+        'data-sidebar="%s">'
+        % (ui_pages.ui_data_theme(appearance.get("theme")),
+           appearance.get("accent", "tim"),
+           appearance.get("bg", "none"),
+           appearance.get("font-size", "vua"),
+           appearance.get("density", "thoang"),
+           appearance.get("radius", "vua"),
+           appearance.get("glass", "vua"),
+           appearance.get("sidebar", "open"))
+    ).encode("ascii")
 
 
 def _request_url(request):
@@ -542,24 +565,21 @@ class UiApp:
             if not body.startswith(plain):
                 return response
             try:
-                theme = ui_store.load_ui_theme(self.root)
+                appearance = ui_store.load_ui_appearance(self.root)
             except Exception:
                 return response
-            data_theme = ui_pages.ui_data_theme(theme)
             response.body = (
-                b'<!DOCTYPE html>\n<html lang="vi" data-theme="'
-                + data_theme.encode("ascii") + b'">'
-                + body[len(plain):])
+                _html_open_tag(appearance) + body[len(plain):])
             return response
         try:
-            theme = ui_store.load_ui_theme(self.root)
+            appearance = ui_store.load_ui_appearance(self.root)
         except Exception:
             return response
-        data_theme = ui_pages.ui_data_theme(theme)
-        end = body.find(b'">', len(prefix))
+        theme = appearance["theme"]
+        end = body.find(b">", len(prefix))
         if end < 0:
             return response
-        body = prefix + data_theme.encode("ascii") + body[end:]
+        body = _html_open_tag(appearance) + body[end + 1:]
         # Chuan hoa nut chuyen sang/toi tren topbar theo theme da
         # luu (03/12/2026): layout ve theo tham so theme (mac dinh
         # sang) nen trang thai is-active/aria-pressed phai khop
@@ -581,9 +601,27 @@ class UiApp:
         if theme == "dark":
             body = body.replace(light_on, light_off)
             body = body.replace(dark_off, dark_on)
+        elif theme == "system":
+            # Tu dong: ca 2 nut deu khong active (trang thai that do
+            # he thong may nguoi dung quyet dinh qua CSS media).
+            body = body.replace(light_on, light_off)
+            body = body.replace(dark_on, dark_off)
         else:
             body = body.replace(dark_on, dark_off)
             body = body.replace(light_off, light_on)
+        # Chuan hoa nut thu/mo thanh ben theo khoa sidebar da luu
+        # (GD1): dang mo -> nut gui "rail", aria-expanded=true;
+        # dang thu -> nut gui "open", aria-expanded=false.
+        sidebar_open_btn = (
+            '<button class="sidebar-toggle-btn" type="submit" '
+            'name="sidebar" value="rail" aria-expanded="true" '
+            'aria-label="Thu gọn thanh điều hướng">').encode("utf-8")
+        sidebar_rail_btn = (
+            '<button class="sidebar-toggle-btn" type="submit" '
+            'name="sidebar" value="open" aria-expanded="false" '
+            'aria-label="Mở rộng thanh điều hướng">').encode("utf-8")
+        if appearance.get("sidebar") == "rail":
+            body = body.replace(sidebar_open_btn, sidebar_rail_btn)
         # Gan duong quay lai vao form chuyen sang/toi tren
         # topbar (sua loi 03/12/2026: bam Sang/Toi o tab Chat
         # roi ve tab Tat ca). Layout khong biet URL hien tai
@@ -597,18 +635,21 @@ class UiApp:
         current_url = _safe_internal_next(
             getattr(self._request_local, "url", "") or "")
         if current_url:
-            form_marker = b'<form class="theme-toggle"'
-            form_at = body.find(form_marker)
-            action_marker = (b'<input type="hidden" name="action" '
-                             b'value="set-theme">')
-            action_at = body.find(action_marker, form_at) \
-                if form_at >= 0 else -1
-            if action_at >= 0:
-                insert_at = action_at + len(action_marker)
-                next_input = (
-                    '<input type="hidden" name="next" value="%s">'
-                    % ui_pages.esc(current_url)).encode("utf-8")
-                body = body[:insert_at] + next_input + body[insert_at:]
+            next_input = (
+                '<input type="hidden" name="next" value="%s">'
+                % ui_pages.esc(current_url)).encode("utf-8")
+            for form_marker, action_value in (
+                    (b'<form class="theme-toggle', b"set-theme"),
+                    (b'<form class="sidebar-toggle', b"set-sidebar")):
+                form_at = body.find(form_marker)
+                action_marker = (b'<input type="hidden" name="action" '
+                                 b'value="' + action_value + b'">')
+                action_at = body.find(action_marker, form_at) \
+                    if form_at >= 0 else -1
+                if action_at >= 0:
+                    insert_at = action_at + len(action_marker)
+                    body = (body[:insert_at] + next_input
+                            + body[insert_at:])
         response.body = body
         return response
 
@@ -861,6 +902,20 @@ class UiApp:
                 200, ui_static.APP_JS.encode("utf-8"),
                 {"Content-Type": "text/javascript; charset=utf-8",
                  "Cache-Control": "no-store"}))
+        if path.startswith("/static/bg/") and request.method == "GET":
+            # Nen anh preset cung nguon (GD1): chi 4 preset trong
+            # allowlist; ten la -> 404 chung. Anh WebP da mo san
+            # trong ui_static, khong doc file tu dia theo duong dan
+            # nguoi dung gui.
+            preset = path[len("/static/bg/"):]
+            encoded = ui_static.BG_IMAGES_B64.get(preset)
+            if encoded is None:
+                return self._with_security(Response.text(
+                    404, "không tìm thấy"))
+            return self._with_security(Response(
+                200, base64.b64decode(encoded),
+                {"Content-Type": "image/webp",
+                 "Cache-Control": "public, max-age=86400"}))
         if path == "/favicon.ico" and request.method == "GET":
             # Trả 204 thay vì để favicon rơi vào _require_session -> 302
             # /login (trước đây trình duyệt load lại trang login trong nền,
@@ -4106,6 +4161,24 @@ class UiApp:
         return self._with_security(Response.redirect(
             "/settings#ket-qua-don"))
 
+    def _save_prefs_chat_draft(self, data):
+        """Lưu nháp chat đi kèm form đổi giao diện/thanh bên (GĐ1).
+
+        APP_JS chép textarea + phòng hiện tại vào trường ẩn trước
+        khi gửi; chỉ lưu khi ``draft_copied`` = "1" (JS tắt thì giữ
+        nguyên bản nháp đã lưu, không xóa — cùng luật đổi phòng).
+        Phòng không hợp lệ thì bỏ qua phần nháp, không làm hỏng thao
+        tác giao diện đã ghi.
+        """
+        if data.get("draft_copied") != "1":
+            return
+        try:
+            room = center_store.parse_room(
+                (data.get("room") or "").strip())
+            self._center_store().save_draft(room, data.get("draft") or "")
+        except Exception:
+            return
+
     def _ui_prefs_response(self, is_json, next_url, collapsed):
         if is_json:
             return self._with_security(Response.text(
@@ -4150,7 +4223,17 @@ class UiApp:
                     "tab": request.form_value("tab"),
                     "theme": request.form_value("theme"),
                     "state": request.form_value("state"),
-                    "next": request.form_value("next")}
+                    "next": request.form_value("next"),
+                    "accent": request.form_value("accent"),
+                    "bg": request.form_value("bg"),
+                    "font-size": request.form_value("font-size"),
+                    "density": request.form_value("density"),
+                    "radius": request.form_value("radius"),
+                    "glass": request.form_value("glass"),
+                    "sidebar": request.form_value("sidebar"),
+                    "draft": request.form_value("draft"),
+                    "draft_copied": request.form_value("draft_copied"),
+                    "room": request.form_value("room")}
         action = data.get("action") or ""
         # Duong quay lai sau POST: uu tien truong ``next`` noi
         # bo (form chuyen sang/toi tren topbar duoc tang
@@ -4179,9 +4262,10 @@ class UiApp:
             next_url = "/"
         if action == "set-theme":
             # Công tắc theme (v0.6.0, T3k — frag-04 §3.3): chỉ nhận
-            # "light"/"dark" (POST theme=hades KHÔNG hợp lệ); giá trị
-            # lạ -> 400, không ghi gì. Lưu qua set_ui_theme (flock +
-            # tmp+rename, 600, giữ nguyên collapsed + khóa lạ).
+            # "light"/"dark"/"system" (POST theme=hades KHÔNG hợp
+            # lệ); giá trị lạ -> 400, không ghi gì. Lưu qua
+            # set_ui_theme (flock + tmp+rename, 600, giữ nguyên
+            # collapsed + khóa giao diện + khóa lạ).
             theme = data.get("theme") or ""
             if theme not in ui_store.UI_THEME_VALUES:
                 return self._with_security(Response.text(
@@ -4195,6 +4279,52 @@ class UiApp:
                 # phải "đổi" nên không ghi.
                 self._audit(request.client_ip, "ui-prefs-theme",
                             "center", old_theme, theme, "ok")
+            self._save_prefs_chat_draft(data)
+            collapsed = ui_store.load_ui_prefs(self.root)
+            return self._ui_prefs_response(is_json, next_url, collapsed)
+        if action == "set-sidebar":
+            # Thu/mo thanh ben (GD1): chi nhan "open"/"rail"; gia
+            # tri la -> 400, khong ghi gi. KHONG audit tung lan bam
+            # (nhu toggle node). Nhap chat di kem duoc luu nhu doi
+            # phong de tai lai trang khong mat chu dang go do.
+            sidebar = data.get("sidebar") or ""
+            if sidebar not in ui_store.UI_APPEARANCE_VALUES["sidebar"]:
+                return self._with_security(Response.text(
+                    400, "sidebar không hợp lệ"))
+            ui_store.set_ui_sidebar(self.root, sidebar)
+            self._save_prefs_chat_draft(data)
+            collapsed = ui_store.load_ui_prefs(self.root)
+            return self._ui_prefs_response(is_json, next_url, collapsed)
+        if action == "set-appearance":
+            # Cai dat giao dien (GD1 ha tang; trang day du o GD4):
+            # nhan du 6 khoa cai dat, kiem tra du truoc khi ghi —
+            # mot gia tri la/thieu -> tu choi toan bo (400, khong
+            # ghi gi). Audit 1 dong cho moi khoa that su doi.
+            values = {}
+            for key in ui_store.UI_APPEARANCE_SETTING_KEYS:
+                value = data.get(key) or ""
+                if value not in ui_store.UI_APPEARANCE_VALUES[key]:
+                    return self._with_security(Response.text(
+                        400, "giao diện không hợp lệ"))
+                values[key] = value
+            old_appearance, new_appearance = ui_store.set_ui_appearance(
+                self.root, values)
+            for key in ui_store.UI_APPEARANCE_SETTING_KEYS:
+                if old_appearance[key] != new_appearance[key]:
+                    self._audit(request.client_ip,
+                                "ui-prefs-appearance", "center",
+                                "%s:%s" % (key, old_appearance[key]),
+                                "%s:%s" % (key, new_appearance[key]),
+                                "ok")
+            self._save_prefs_chat_draft(data)
+            collapsed = ui_store.load_ui_prefs(self.root)
+            return self._ui_prefs_response(is_json, next_url, collapsed)
+        if action == "reset-appearance":
+            # Ve mac dinh giao dien (GD1): reset 6 khoa cai dat, giu
+            # theme + sidebar; ghi 1 dong audit.
+            ui_store.reset_ui_appearance(self.root)
+            self._audit(request.client_ip, "ui-prefs-appearance-reset",
+                        "center", None, "defaults", "ok")
             collapsed = ui_store.load_ui_prefs(self.root)
             return self._ui_prefs_response(is_json, next_url, collapsed)
         if action == "reset-defaults":

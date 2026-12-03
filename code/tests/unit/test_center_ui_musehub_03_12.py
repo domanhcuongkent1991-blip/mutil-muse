@@ -29,17 +29,30 @@ def _css_block(css, selector):
 
 
 def _media_block(css, query):
-    start = css.index(query)
-    open_brace = css.index("{", start)
-    depth = 0
-    for i in range(open_brace, len(css)):
-        if css[i] == "{":
-            depth += 1
-        elif css[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return css[open_brace + 1:i]
-    return ""
+    # (GD1 03/12/2026) Cung mot truy van media co the xuat hien o
+    # nhieu khoi (thanh ben + khung chat) — gop tat ca khoi khop
+    # truy van thay vi chi khoi dau tien.
+    blocks = []
+    start = 0
+    while True:
+        try:
+            start = css.index(query, start)
+        except ValueError:
+            break
+        open_brace = css.index("{", start)
+        depth = 0
+        for i in range(open_brace, len(css)):
+            if css[i] == "{":
+                depth += 1
+            elif css[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(css[open_brace + 1:i])
+                    start = i + 1
+                    break
+        else:
+            break
+    return "\n".join(blocks)
 
 
 def _tokens(block):
@@ -67,7 +80,7 @@ class TestThemeToggleTopbar(unittest.TestCase):
     def test_layout_renders_toggle_form(self):
         html = ui_pages.layout("Test", "<p>x</p>",
                                csrf_token=FAKE_CSRF)
-        self.assertIn('class="theme-toggle"', html)
+        self.assertIn('class="theme-toggle prefs-draft-form"', html)
         self.assertIn('action="/api/ui-prefs"', html)
         self.assertIn('name="action" value="set-theme"', html)
         self.assertIn('name="csrf_token" value="%s"' % FAKE_CSRF,
@@ -253,7 +266,7 @@ class TestThemeReturnPathStructure(unittest.TestCase):
     def test_topbar_form_posts_to_ui_prefs(self):
         html = ui_pages.layout("Test", "<p>x</p>",
                                csrf_token=FAKE_CSRF)
-        form_at = html.index('class="theme-toggle"')
+        form_at = html.index('class="theme-toggle prefs-draft-form"')
         form = html[form_at:html.index("</form>", form_at)]
         self.assertIn('method="post"', form)
         self.assertIn('action="/api/ui-prefs"', form)

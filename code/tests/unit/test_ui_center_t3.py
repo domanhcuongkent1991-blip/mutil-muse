@@ -434,8 +434,8 @@ class TestCenterTab(CenterFixture):
         tabs = re.findall(r'data-tab="([^"]+)"', html)
         # (v0.6.0, T3i — DOI Q-T3-05) Thanh tab 5 -> 6 tab: Chat
         # ngay sau Trung tam.
-        self.assertEqual(tabs, ["all", "center", "chat", "zalo",
-                                "telegram", "alerts"])
+        self.assertEqual(tabs, ["all", "center", "chat", "alerts",
+                                "zalo", "telegram"])
         self.assertNotIn('data-tab="settings"', html)
 
     def test_center_fragment_order_and_chat_outside_fragment(self):
@@ -457,8 +457,10 @@ class TestCenterTab(CenterFixture):
         self.assertIn("Quá hạn", html)
         # Huy hiệu quá hạn trên tab Trung tâm.
         self.assertIn('data-tab="center"', html)
-        self.assertRegex(html, r'data-tab="center"[^<]*<span '
-                               r'class="badge">1</span>')
+        # (GD1 03/12/2026: muc thanh ben co bieu tuong + nhan
+        # rieng; huy hieu van nam ngay sau nhan.)
+        self.assertIn('<span class="tab-label">Trung tâm</span> '
+                      '<span class="badge">1</span>', html)
         # Khung chat + form tạo việc KHÔNG nằm trong fragment 5 giây.
         frag = self.get("/fragments/dashboard", session_cookie,
                         query={"tab": ["center"]}).body.decode()
@@ -700,7 +702,10 @@ class TestSuperhumanTokens(CenterFixture):
         self.assertIn(".btn.secondary", APP_CSS)
         self.assertIn(".primary-action", APP_CSS)
         self.assertIn("font-weight: 500", APP_CSS)
-        self.assertIn("padding: 16px", APP_CSS)
+        # (GD1 03/12/2026: dem the qua token --pad-card, mac
+        # dinh van 16px.)
+        self.assertIn("--pad-card: 16px", APP_CSS)
+        self.assertIn("padding: var(--pad-card)", APP_CSS)
         self.assertIn("padding: 12px 20px", APP_CSS)
         # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
         # tiet che qua token --shadow-soft; bong thanh tab
@@ -743,30 +748,30 @@ class TestSuperhumanTokens(CenterFixture):
             self.assertNotIn("<details", section)
 
     def test_360px_tab_bar_fits_one_row(self):
-        """6 tab vua 1 hang o man 360px (do bang font Liberation Bold
-        12px — tuong duong Arial/Roboto tren dien thoai).
-        (v0.6.0, T3i) Them tab Chat: nhan dai ("Trung tam",
-        "Telegram") duoc xuong 2 dong trong tab (thanh tab van nam
-        gon trong dem chan 130px); nhan ngan vua 1 dong."""
+        """Thanh day 5 muc vua 1 hang o man 360px (do bang font
+        Liberation Bold 12px — tuong duong Arial/Roboto tren dien
+        thoai). (GD1 03/12/2026: thanh tab 6 muc thanh thanh day
+        5 muc Tat ca/Trung tam/Chat/Canh bao/Khac.)"""
         from PIL import ImageFont
         font = ImageFont.truetype(
             "/usr/share/fonts/truetype/liberation/"
             "LiberationSans-Bold.ttf", 12)
-        # Thanh tab: 360 - lề cố định 2x10 - đệm 2x4 - khe 5x4 = 312;
-        # mỗi tab 52px, trừ đệm tab 2x2 còn 48px cho nhãn/dòng.
-        budget = (360 - 20 - 8 - 20) / 6 - 4
-        for label in ("Tất cả", "Trung tâm", "Chat", "Zalo", "Telegram",
-                      "Cảnh báo"):
+        # Thanh day: 360 - le co dinh 2x10 - dem 2x4 - khe 4x4 = 316;
+        # moi muc ~63px, tru dem muc 2x2 con ~59px cho nhan/dong.
+        budget = (360 - 20 - 8 - 16) / 5 - 4
+        for label in ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
+                      "Khác"):
             width = font.getlength(label)
             self.assertLessEqual(width, 2 * budget,
                                  "%s rộng %s > 2 dòng %s"
                                  % (label, width, 2 * budget))
-        for label in ("Tất cả", "Chat", "Zalo"):
+        for label in ("Tất cả", "Chat", "Khác"):
             width = font.getlength(label)
             self.assertLessEqual(width, budget,
                                  "%s rộng %s > %s" % (label, width, budget))
-        # Đệm chân trang đủ cho thanh tab kể cả khi 1 nhãn xuống 2 dòng.
-        self.assertIn("padding-bottom: 130px", APP_CSS)
+        # Đệm chân trang đủ cho thanh đáy kể cả khi 1 nhãn xuống 2 dòng.
+        self.assertIn("padding-bottom: calc(130px + "
+                      "env(safe-area-inset-bottom))", APP_CSS)
         self.assertIn("font-size: 12px", APP_CSS)
         # Trường hợp xấu nhất (nhãn + huy hiệu xuống 2 dòng): chiều cao
         # thanh ~ 2 dòng 12px*1.55 + đệm 16 + đệm khung 12 + đáy 10 < 130.

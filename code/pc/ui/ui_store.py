@@ -620,22 +620,76 @@ def _normalize_ui_prefs(data):
 # "light" (Sáng Superhuman, mặc định) hoặc "dark" (Tối Hades); giá trị
 # lưu "dark" ánh xạ sang data-theme="hades", POST theme=hades KHÔNG
 # hợp lệ. File thiếu khóa / giá trị lạ -> "light", không crash.
-UI_THEME_VALUES = ("light", "dark")
+# (GĐ1 giao diện toàn bộ, 03/12/2026) thêm "system" (tự động theo
+# prefers-color-scheme của máy người dùng, quyết định bằng CSS media
+# query phía máy chủ render — không cần JS để hiển thị đúng).
+UI_THEME_VALUES = ("light", "dark", "system")
 UI_THEME_DEFAULT = "light"
-UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades"}
+UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades",
+                       "system": "system"}
+
+# -- Khóa giao diện (GĐ1 giao diện toàn bộ, 03/12/2026) --------------
+# 7 khóa cấp cao nhất cùng cấp với "theme" (không nằm trong
+# "collapsed"): màu nhấn, nền preset, cỡ chữ, độ gọn, bo góc, mức
+# kính, trạng thái thanh bên. Chỉ nhận giá trị trong bảng đóng dưới
+# đây (preset đã đo tương phản); giá trị lạ khi POST -> handler từ
+# chối toàn bộ (400, không ghi gì); giá trị lạ/thiếu khi đọc -> mặc
+# định từng khóa, không crash, không ghi đè file hỏng.
+UI_APPEARANCE_VALUES = {
+    "accent": ("tim", "xanh-duong", "xanh-ngoc", "hong-dam"),
+    "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi"),
+    "font-size": ("nho", "vua", "lon"),
+    "density": ("thoang", "gon"),
+    "radius": ("vuong", "vua", "tron"),
+    "glass": ("dac", "vua", "nhe"),
+    "sidebar": ("open", "rail"),
+}
+UI_APPEARANCE_DEFAULTS = {
+    "accent": "tim",
+    "bg": "none",
+    "font-size": "vua",
+    "density": "thoang",
+    "radius": "vua",
+    "glass": "vua",
+    "sidebar": "open",
+}
+UI_APPEARANCE_KEYS = tuple(UI_APPEARANCE_VALUES)
+# Khóa giao diện của mục Cài đặt giao diện (GĐ4) — "sidebar" có
+# action riêng (set-sidebar) nên không nằm trong set-appearance.
+UI_APPEARANCE_SETTING_KEYS = ("accent", "bg", "font-size", "density",
+                              "radius", "glass")
+
+
+def _normalize_appearance(data):
+    """Chuẩn hóa 7 khóa giao diện từ dữ liệu ui_prefs thô.
+
+    Khóa thiếu hoặc giá trị lạ -> mặc định của khóa đó; luôn trả đủ
+    7 khóa. Dữ liệu không phải dict -> toàn bộ mặc định.
+    """
+    appearance = dict(UI_APPEARANCE_DEFAULTS)
+    if isinstance(data, dict):
+        for key, values in UI_APPEARANCE_VALUES.items():
+            value = data.get(key)
+            if value in values:
+                appearance[key] = value
+    return appearance
 
 
 def _load_ui_prefs_raw(root):
-    """Đọc ui_prefs.json 1 lần -> (collapsed, theme, khóa-lạ).
+    """Đọc ui_prefs.json 1 lần -> (collapsed, theme, appearance,
+    khóa-lạ).
 
     ``collapsed``: dict đủ 13 khóa (file hỏng -> mặc định, log 1 dòng
-    như ``load_ui_prefs`` cũ); ``theme``: "light"/"dark" (thiếu/lạ ->
-    "light"); ``khóa-lạ``: dict khóa top-level ngoài
-    version/collapsed/theme (giữ nguyên khi ghi lại, luật GC-02).
+    như ``load_ui_prefs`` cũ); ``theme``: "light"/"dark"/"system"
+    (thiếu/lạ -> "light"); ``appearance``: dict đủ 7 khóa giao diện
+    (thiếu/lạ -> mặc định từng khóa); ``khóa-lạ``: dict khóa
+    top-level ngoài version/collapsed/theme + 7 khóa giao diện (giữ
+    nguyên khi ghi lại, luật GC-02).
     """
     data = read_json_file(_ui_prefs_path(root))
     if data is None:
-        return _normalize_ui_prefs(None), UI_THEME_DEFAULT, {}
+        return (_normalize_ui_prefs(None), UI_THEME_DEFAULT,
+                _normalize_appearance(None), {})
     if not isinstance(data, dict) or not isinstance(
             data.get("collapsed"), dict):
         # File hỏng/sai schema: về mặc định, không ghi đè file hỏng
@@ -650,21 +704,37 @@ def _load_ui_prefs_raw(root):
     theme = data.get("theme") if isinstance(data, dict) else None
     if theme not in UI_THEME_VALUES:
         theme = UI_THEME_DEFAULT
+    appearance = _normalize_appearance(data)
     extra = {}
     if isinstance(data, dict):
+        known = ("version", "collapsed", "theme") + UI_APPEARANCE_KEYS
         extra = {key: value for key, value in data.items()
-                 if key not in ("version", "collapsed", "theme")}
-    return collapsed, theme, extra
+                 if key not in known}
+    return collapsed, theme, appearance, extra
 
 
 def load_ui_theme(root):
-    """Đọc khóa theme trong ui_prefs.json ("light"/"dark").
+    """Đọc khóa theme trong ui_prefs.json ("light"/"dark"/"system").
 
     File thiếu/hỏng/khóa lạ -> "light" (mặc định Superhuman), không
     crash, không ghi đè file hỏng.
     """
-    _collapsed, theme, _extra = _load_ui_prefs_raw(root)
+    _collapsed, theme, _appearance, _extra = _load_ui_prefs_raw(root)
     return theme
+
+
+def load_ui_appearance(root):
+    """Đọc theme + 7 khóa giao diện trong 1 lần đọc file.
+
+    Trả về dict đủ khóa: ``theme`` + 7 khóa trong
+    ``UI_APPEARANCE_VALUES``; khóa thiếu/lạ -> mặc định từng khóa.
+    Tầng response dùng hàm này để gắn thuộc tính ``data-*`` lên thẻ
+    html (1 lần đọc/trang đầy đủ như theme trước đây).
+    """
+    _collapsed, theme, appearance, _extra = _load_ui_prefs_raw(root)
+    result = {"theme": theme}
+    result.update(appearance)
+    return result
 
 
 def load_ui_prefs_full(root):
@@ -673,7 +743,7 @@ def load_ui_prefs_full(root):
     Dùng ở handler đã cần cả 2 (vd trang Cài đặt) để giữ hợp đồng
     "đọc 1 lần/request" (frag-04 §3.2).
     """
-    collapsed, theme, _extra = _load_ui_prefs_raw(root)
+    collapsed, theme, _appearance, _extra = _load_ui_prefs_raw(root)
     return collapsed, theme
 
 
@@ -681,23 +751,30 @@ def load_ui_prefs(root):
     """Đọc ui_prefs.json -> {khóa: True nếu node ĐÓNG}. File thiếu
     hoặc hỏng -> mặc định 13 node (TT11), ghi log 1 dòng, không crash.
     """
-    collapsed, _theme, _extra = _load_ui_prefs_raw(root)
+    collapsed, _theme, _appearance, _extra = _load_ui_prefs_raw(root)
     return collapsed
 
 
-def _write_ui_prefs_locked(root, collapsed, theme=None, extra=None):
+def _write_ui_prefs_locked(root, collapsed, theme=None, extra=None,
+                           appearance=None):
     """Ghi ui_prefs.json nguyên tử (tmp + rename), quyền 600. Chỉ
     gọi khi đang giữ _ui_prefs_lock.
 
     Giữ nguyên khóa ``theme`` khi ghi ``collapsed`` và giữ nguyên
     khóa lạ top-level (frag-04 §3.2); theme mặc định "light" thì
-    không ghi khóa (thiếu khóa == "light" khi đọc).
+    không ghi khóa (thiếu khóa == "light" khi đọc). Khóa giao diện
+    bằng mặc định cũng không ghi (thiếu khóa == mặc định khi đọc).
     """
     payload = {"version": 1,
                "collapsed": {key: True for key, closed in collapsed.items()
                              if closed and key in UI_PREF_KEYS}}
     if theme in UI_THEME_VALUES and theme != UI_THEME_DEFAULT:
         payload["theme"] = theme
+    for key, value in (appearance or {}).items():
+        if key in UI_APPEARANCE_VALUES \
+                and value in UI_APPEARANCE_VALUES[key] \
+                and value != UI_APPEARANCE_DEFAULTS[key]:
+            payload[key] = value
     for key, value in (extra or {}).items():
         if key not in payload:
             payload[key] = value
@@ -706,18 +783,67 @@ def _write_ui_prefs_locked(root, collapsed, theme=None, extra=None):
 
 
 def set_ui_theme(root, theme):
-    """Ghi khóa theme ("light"/"dark") vào ui_prefs.json, giữ nguyên
-    collapsed + khóa lạ (đọc-sửa-ghi toàn file trong cùng 1 khóa).
+    """Ghi khóa theme ("light"/"dark"/"system") vào ui_prefs.json,
+    giữ nguyên collapsed + khóa giao diện + khóa lạ (đọc-sửa-ghi
+    toàn file trong cùng 1 khóa).
 
-    Giá trị ngoài 2 chuỗi trên -> ValueError (handler trả 400, không
-    ghi gì). Trả về (theme_cũ, theme_mới).
+    Giá trị ngoài các chuỗi trên -> ValueError (handler trả 400,
+    không ghi gì). Trả về (theme_cũ, theme_mới).
     """
     if theme not in UI_THEME_VALUES:
         raise ValueError("theme không hợp lệ")
     with _ui_prefs_lock(root):
-        collapsed, old_theme, extra = _load_ui_prefs_raw(root)
-        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra)
+        collapsed, old_theme, appearance, extra = _load_ui_prefs_raw(root)
+        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra,
+                               appearance=appearance)
     return old_theme, theme
+
+
+def set_ui_appearance(root, values):
+    """Ghi các khóa giao diện trong ``values`` (dict khóa -> giá trị).
+
+    Kiểm tra đủ trước khi ghi: khóa lạ hoặc giá trị ngoài bảng đóng
+    -> ValueError, không ghi gì (handler trả 400). Chỉ khóa có mặt
+    trong ``values`` mới đổi; khóa còn lại giữ nguyên. Trả về
+    (dict_cũ, dict_mới) đủ 7 khóa để handler ghi audit từng khóa
+    thật sự đổi.
+    """
+    if not isinstance(values, dict) or not values:
+        raise ValueError("giao diện không hợp lệ")
+    for key, value in values.items():
+        if key not in UI_APPEARANCE_VALUES \
+                or value not in UI_APPEARANCE_VALUES[key]:
+            raise ValueError("giao diện không hợp lệ")
+    with _ui_prefs_lock(root):
+        collapsed, theme, old_appearance, extra = _load_ui_prefs_raw(root)
+        new_appearance = dict(old_appearance)
+        new_appearance.update(values)
+        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra,
+                               appearance=new_appearance)
+    return old_appearance, new_appearance
+
+
+def set_ui_sidebar(root, state):
+    """Ghi khóa ``sidebar`` ("open"/"rail"). Giá trị lạ ->
+    ValueError (handler trả 400, không ghi gì). Trả về (cũ, mới).
+    Không ghi audit từng lần bấm (như toggle node)."""
+    if state not in UI_APPEARANCE_VALUES["sidebar"]:
+        raise ValueError("sidebar không hợp lệ")
+    old_appearance, _new = set_ui_appearance(root, {"sidebar": state})
+    return old_appearance["sidebar"], state
+
+
+def reset_ui_appearance(root):
+    """Về mặc định giao diện: reset 6 khóa cài đặt giao diện về mặc
+    định, giữ ``theme`` và ``sidebar``. Trả về dict cũ đủ 7 khóa."""
+    with _ui_prefs_lock(root):
+        collapsed, theme, old_appearance, extra = _load_ui_prefs_raw(root)
+        new_appearance = dict(old_appearance)
+        for key in UI_APPEARANCE_SETTING_KEYS:
+            new_appearance[key] = UI_APPEARANCE_DEFAULTS[key]
+        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra,
+                               appearance=new_appearance)
+    return old_appearance
 
 
 def modify_ui_prefs(root, mutate_fn):
@@ -725,12 +851,14 @@ def modify_ui_prefs(root, mutate_fn):
 
     ``mutate_fn`` nhận dict {khóa: bool đóng?} đủ 13 khóa, sửa tại
     chỗ, trả về giá trị tùy ý. Trả về (giá trị của mutate_fn, dict
-    collapsed đã ghi). Ghi lại giữ nguyên khóa theme + khóa lạ.
+    collapsed đã ghi). Ghi lại giữ nguyên khóa theme + khóa giao
+    diện + khóa lạ.
     """
     with _ui_prefs_lock(root):
-        collapsed, theme, extra = _load_ui_prefs_raw(root)
+        collapsed, theme, appearance, extra = _load_ui_prefs_raw(root)
         result = mutate_fn(collapsed)
-        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra)
+        _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra,
+                               appearance=appearance)
     return result, collapsed
 
 
@@ -750,10 +878,14 @@ def reset_ui_prefs(root):
     ``extra`` nên không pop thì khóa trạng thái sống sót qua reset.
     """
     with _ui_prefs_lock(root):
-        _collapsed, theme, extra = _load_ui_prefs_raw(root)
+        _collapsed, theme, appearance, extra = _load_ui_prefs_raw(root)
         extra.pop("shared-links-state", None)
         defaults = _normalize_ui_prefs(None)
-        if theme == UI_THEME_DEFAULT and not extra:
+        appearance_default = all(
+            appearance[key] == UI_APPEARANCE_DEFAULTS[key]
+            for key in UI_APPEARANCE_KEYS)
+        if theme == UI_THEME_DEFAULT and not extra \
+                and appearance_default:
             try:
                 _ui_prefs_path(root).unlink()
             except FileNotFoundError:
@@ -762,7 +894,7 @@ def reset_ui_prefs(root):
                 pass
         else:
             _write_ui_prefs_locked(root, defaults, theme=theme,
-                                   extra=extra)
+                                   extra=extra, appearance=appearance)
         return defaults
 
 
@@ -1118,7 +1250,7 @@ def load_shared_links_state(root):
     """Doc trang thai thu gon/mở: "open"|"closed"|"unset" (vang/la
     -> "unset", khong crash). Doc tho qua _load_ui_prefs_raw, lay
     tu dict extra."""
-    _collapsed, _theme, extra = _load_ui_prefs_raw(root)
+    _collapsed, _theme, _appearance, extra = _load_ui_prefs_raw(root)
     state = extra.get("shared-links-state")
     if state in SHARED_LINKS_STATE_VALUES:
         return state
@@ -1132,13 +1264,13 @@ def set_shared_links_state(root, state):
     if state not in SHARED_LINKS_STATE_VALUES:
         raise ValueError("trạng thái không hợp lệ")
     with _ui_prefs_lock(root):
-        collapsed, theme, extra = _load_ui_prefs_raw(root)
+        collapsed, theme, appearance, extra = _load_ui_prefs_raw(root)
         old = extra.get("shared-links-state")
         if old not in SHARED_LINKS_STATE_VALUES:
             old = "unset"
         extra["shared-links-state"] = state
         _write_ui_prefs_locked(root, collapsed, theme=theme,
-                               extra=extra)
+                               extra=extra, appearance=appearance)
     return old, state
 
 

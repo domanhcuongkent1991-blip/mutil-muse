@@ -44,18 +44,30 @@ def _css_block(css, selector):
 
 
 def _media_block(css, query):
-    """Khoi @media(query) { ... } — lay den dau ngoac dong tuong ung."""
-    start = css.index(query)
-    open_brace = css.index("{", start)
-    depth = 0
-    for i in range(open_brace, len(css)):
-        if css[i] == "{":
-            depth += 1
-        elif css[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return css[open_brace + 1:i]
-    return ""
+    """Khoi @media(query) { ... } — gop tat ca khoi khop truy van
+    (GD1 03/12/2026: cung truy van xuat hien o ca thanh day lan
+    khung chat)."""
+    blocks = []
+    start = 0
+    while True:
+        try:
+            start = css.index(query, start)
+        except ValueError:
+            break
+        open_brace = css.index("{", start)
+        depth = 0
+        for i in range(open_brace, len(css)):
+            if css[i] == "{":
+                depth += 1
+            elif css[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(css[open_brace + 1:i])
+                    start = i + 1
+                    break
+        else:
+            break
+    return "\n".join(blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -209,13 +221,15 @@ class TestL1MobileForm(UiFixDFixture):
         self.assertNotIn("giữ Ctrl (Windows)", html)
 
     def test_fixed_tab_bar_only_on_mobile(self):
-        # Thanh tab chi co dinh o mobile (<=699px); desktop tab
-        # in-flow nen khong de len form — khong can sua desktop.
-        mobile = _media_block(APP_CSS, "@media (max-width: 699px)")
-        tabs = _css_block(mobile, ".tabs")
-        self.assertIn("position: fixed", tabs)
-        tabs_base = _css_block(APP_CSS, ".tabs")
-        self.assertNotIn("position: fixed", tabs_base)
+        # (GD1 03/12/2026) Thanh day chi co dinh o mobile
+        # (<=720px); desktop dung thanh ben co dinh ben trai,
+        # thanh day an (display:none o khoi co so).
+        mobile = _media_block(APP_CSS, "@media (max-width: 720px)")
+        bottomnav = _css_block(mobile, ".bottomnav")
+        self.assertIn("position: fixed", bottomnav)
+        self.assertIn("display: none", _css_block(mobile, ".tabs"))
+        bottom_base = _css_block(APP_CSS, ".bottomnav")
+        self.assertIn("display: none", bottom_base)
 
 
 # ---------------------------------------------------------------------------

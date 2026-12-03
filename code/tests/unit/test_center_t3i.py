@@ -204,8 +204,8 @@ class TestChatTab(T3iUiFixture):
         session_cookie, _ = self.login()
         html = self.get("/", session_cookie).body.decode()
         tabs = re.findall(r'data-tab="([^"]+)"', html)
-        self.assertEqual(tabs, ["all", "center", "chat", "zalo",
-                                "telegram", "alerts"])
+        self.assertEqual(tabs, ["all", "center", "chat", "alerts",
+                                "zalo", "telegram"])
 
     def test_center_tab_only_lead_line(self):
         session_cookie, _ = self.login()
