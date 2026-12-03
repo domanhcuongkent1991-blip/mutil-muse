@@ -649,7 +649,9 @@ UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades",
 UI_APPEARANCE_VALUES = {
     "accent": ("tim", "xanh-duong", "xanh-ngoc", "hong-dam"),
     "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi",
-           "custom"),
+           "vu-tru", "thien-nhien", "anime", "thanh-pho-tuong-lai",
+           "bien-dao", "nui-tuyet-1", "nui-tuyet-2",
+           "hoa-anh-dao-1", "hoa-anh-dao-2", "sa-mac", "custom"),
     "bg-overlay": ("0", "25", "50", "75"),
     "font-size": ("nho", "vua", "lon"),
     "font-family": ("mac-dinh", "he-thong", "serif", "mono",
@@ -827,6 +829,81 @@ def remove_custom_bg(root):
     return removed
 
 
+# -- Bộ 10 ảnh phông nền có sẵn (chuyến 03/12/2026) ------------------
+# Ảnh chủ nhân cung cấp, đóng gói thành nền có sẵn trong Cài đặt
+# giao diện. File .webp là nhị phân nên không đi qua đường đẩy
+# GitHub (chỉ nhận UTF-8): code chỉ giữ bảng ánh xạ đóng dưới đây,
+# file ảnh được đặt vào thư mục ``bg_presets`` cạnh module này khi
+# áp gói trên PC (kiểm mã băm từng ảnh trước khi đặt). Phục vụ qua
+# route cùng nguồn /static/bg/<mã> như 4 nền gradient nhúng sẵn;
+# tên file lấy từ bảng đóng, không bao giờ ghép đường dẫn từ chuỗi
+# người dùng gửi. Thiếu file/hỏng -> coi như không có ảnh đó (đọc
+# giao diện về "none", trang Cài đặt khóa lựa chọn), không crash.
+PHOTO_BG_PRESETS = {
+    "vu-tru": ("01-vu-tru.webp", "Vũ trụ"),
+    "thien-nhien": ("02-thien-nhien.webp", "Thiên nhiên"),
+    "anime": ("03-anime.webp", "Anime"),
+    "thanh-pho-tuong-lai": ("04-thanh-pho-tuong-lai.webp",
+                            "Thành phố tương lai"),
+    "bien-dao": ("05-bien-dao.webp", "Biển đảo"),
+    "nui-tuyet-1": ("06-nui-tuyet-1.webp", "Núi tuyết 1"),
+    "nui-tuyet-2": ("07-nui-tuyet-2.webp", "Núi tuyết 2"),
+    "hoa-anh-dao-1": ("08-hoa-anh-dao-1.webp", "Hoa anh đào 1"),
+    "hoa-anh-dao-2": ("09-hoa-anh-dao-2.webp", "Hoa anh đào 2"),
+    "sa-mac": ("10-sa-mac.webp", "Sa mạc"),
+}
+PHOTO_BG_DIR = Path(__file__).resolve().parent / "bg_presets"
+PHOTO_BG_MAX_BYTES = CUSTOM_BG_MAX_BYTES
+
+
+def photo_bg_path(preset_id):
+    """Đường dẫn file của nền ảnh có sẵn, hoặc None khi mã lạ."""
+    entry = PHOTO_BG_PRESETS.get(preset_id)
+    if entry is None:
+        return None
+    return PHOTO_BG_DIR / entry[0]
+
+
+def has_photo_bg(preset_id):
+    """True khi file nền ảnh có sẵn tồn tại và đúng WebP."""
+    path = photo_bg_path(preset_id)
+    if path is None:
+        return False
+    try:
+        if path.stat().st_size > PHOTO_BG_MAX_BYTES:
+            return False
+        with open(path, "rb") as handle:
+            head = handle.read(12)
+    except OSError:
+        return False
+    detected = detect_custom_bg(head)
+    return detected is not None and detected[0] == "webp"
+
+
+def load_photo_bg(preset_id):
+    """Đọc nền ảnh có sẵn -> ``(bytes, "image/webp")`` hoặc None."""
+    path = photo_bg_path(preset_id)
+    if path is None:
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) > PHOTO_BG_MAX_BYTES:
+        return None
+    detected = detect_custom_bg(data)
+    if detected is None or detected[0] != "webp":
+        return None
+    return data, detected[1]
+
+
+def available_photo_bgs():
+    """Danh sách mã nền ảnh có sẵn đang có file hợp lệ trên đĩa,
+    theo đúng thứ tự bảng ``PHOTO_BG_PRESETS``."""
+    return tuple(preset_id for preset_id in PHOTO_BG_PRESETS
+                 if has_photo_bg(preset_id))
+
+
 def _normalize_appearance(data):
     """Chuẩn hóa các khóa giao diện từ dữ liệu ui_prefs thô.
 
@@ -878,6 +955,11 @@ def _load_ui_prefs_raw(root):
     if appearance.get("bg") == "custom" and not has_custom_bg(root):
         # Anh tu chon da bi go/xoa ngoai luong (hoac file hong):
         # doc ve "none" de CSS khong goi route anh khong ton tai.
+        appearance["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
+    if appearance.get("bg") in PHOTO_BG_PRESETS \
+            and not has_photo_bg(appearance["bg"]):
+        # File nen anh co san chua duoc dat/hong: doc ve "none"
+        # nhu anh tu chon thieu file, khong ghi de lua chon da luu.
         appearance["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
     extra = {}
     if isinstance(data, dict):

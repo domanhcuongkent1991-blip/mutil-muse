@@ -909,18 +909,26 @@ class UiApp:
                 {"Content-Type": "text/javascript; charset=utf-8",
                  "Cache-Control": "no-store"}))
         if path.startswith("/static/bg/") and request.method == "GET":
-            # Nen anh preset cung nguon (GD1): chi 4 preset trong
-            # allowlist; ten la -> 404 chung. Anh WebP da mo san
-            # trong ui_static, khong doc file tu dia theo duong dan
-            # nguoi dung gui.
+            # Nen anh preset cung nguon (GD1 + bo 10 anh 03/12/2026):
+            # chi ma trong allowlist; ten la -> 404 chung. 4 nen
+            # gradient WebP da mo san trong ui_static; 10 nen anh
+            # doc tu thu muc bg_presets qua bang anh xa dong cua
+            # ui_store (ten file co dinh phia may chu, khong ghep
+            # duong dan tu chuoi nguoi dung gui). Thieu file -> 404.
             preset = path[len("/static/bg/"):]
             encoded = ui_static.BG_IMAGES_B64.get(preset)
-            if encoded is None:
+            if encoded is not None:
+                return self._with_security(Response(
+                    200, base64.b64decode(encoded),
+                    {"Content-Type": "image/webp",
+                     "Cache-Control": "public, max-age=86400"}))
+            loaded = ui_store.load_photo_bg(preset)
+            if loaded is None:
                 return self._with_security(Response.text(
                     404, "không tìm thấy"))
             return self._with_security(Response(
-                200, base64.b64decode(encoded),
-                {"Content-Type": "image/webp",
+                200, loaded[0],
+                {"Content-Type": loaded[1],
                  "Cache-Control": "public, max-age=86400"}))
         if path == "/favicon.ico" and request.method == "GET":
             # Trả 204 thay vì để favicon rơi vào _require_session -> 302
@@ -3863,7 +3871,8 @@ class UiApp:
                 file_used_bytes=file_used,
                 alert_settings=alert_fraction, theme=theme,
                 appearance=appearance,
-                bg_custom=ui_store.has_custom_bg(self.root))))
+                bg_custom=ui_store.has_custom_bg(self.root),
+                photo_bgs=ui_store.available_photo_bgs())))
 
     # -- cài đặt chung (v0.5.0, T3f — SPEC TT19/TT20, DESIGN §11) ------
     _SETTING_LABELS = {
@@ -4357,6 +4366,12 @@ class UiApp:
                 values[key] = value
             if values.get("bg") == "custom" \
                     and not ui_store.has_custom_bg(self.root):
+                return self._with_security(Response.text(
+                    400, "giao diện không hợp lệ"))
+            if values.get("bg") in ui_store.PHOTO_BG_PRESETS \
+                    and not ui_store.has_photo_bg(values["bg"]):
+                # Nen anh co san chua co file tren dia: tu choi
+                # toan bo nhu nen "custom" thieu anh.
                 return self._with_security(Response.text(
                     400, "giao diện không hợp lệ"))
             theme = data.get("theme") or ""
