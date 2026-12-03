@@ -267,13 +267,19 @@ def _html_open_tag(appearance):
     """
     return (
         '<!DOCTYPE html>\n<html lang="vi" data-theme="%s" '
-        'data-accent="%s" data-bg="%s" data-font="%s" '
+        'data-accent="%s" data-bg="%s" data-bg-overlay="%s" '
+        'data-font="%s" data-font-family="%s" '
+        'data-font-weight="%s" data-line-height="%s" '
         'data-density="%s" data-radius="%s" data-glass="%s" '
         'data-sidebar="%s">'
         % (ui_pages.ui_data_theme(appearance.get("theme")),
            appearance.get("accent", "tim"),
            appearance.get("bg", "none"),
+           appearance.get("bg-overlay", "50"),
            appearance.get("font-size", "vua"),
+           appearance.get("font-family", "mac-dinh"),
+           appearance.get("font-weight", "thuong"),
+           appearance.get("line-height", "vua"),
            appearance.get("density", "thoang"),
            appearance.get("radius", "vua"),
            appearance.get("glass", "vua"),
@@ -945,6 +951,8 @@ class UiApp:
             return self._handle_alert_ack(request, session)
         if path == "/settings":
             return self._handle_settings(request, session)
+        if path == "/static/bg-custom" and request.method == "GET":
+            return self._handle_custom_bg(request, session)
         if path == "/api/ui-prefs":
             return self._handle_ui_prefs(request, session)
         if path == "/api/settings/center":
@@ -3854,7 +3862,8 @@ class UiApp:
                 center_config=config, prune_state=prune_state,
                 file_used_bytes=file_used,
                 alert_settings=alert_fraction, theme=theme,
-                appearance=appearance)))
+                appearance=appearance,
+                bg_custom=ui_store.has_custom_bg(self.root))))
 
     # -- cài đặt chung (v0.5.0, T3f — SPEC TT19/TT20, DESIGN §11) ------
     _SETTING_LABELS = {
@@ -4181,6 +4190,25 @@ class UiApp:
         except Exception:
             return
 
+    def _handle_custom_bg(self, request, session):
+        """GET /static/bg-custom: anh nen tu chon cua chu nhan
+        (bo sung 03/12/2026).
+
+        Cung nguon voi trang (CSP img-src 'self' giu nguyen, khong
+        URL ngoai/data:). Khac anh preset (cong khai), anh tu chon
+        chi phuc vu khi da dang nhap (route nam sau
+        _require_session); chua co anh/file hong -> 404 chung.
+        Content-Type lay tu magic bytes that, khong tu duoi file
+        hay header nguoi dung gui.
+        """
+        loaded = ui_store.load_custom_bg(self.root)
+        if loaded is None:
+            return self._with_security(Response.text(
+                404, "không tìm thấy"))
+        data, content_type = loaded
+        return self._with_security(Response(
+            200, data, {"Content-Type": content_type}))
+
     def _ui_prefs_response(self, is_json, next_url, collapsed):
         if is_json:
             return self._with_security(Response.text(
@@ -4228,7 +4256,11 @@ class UiApp:
                     "next": request.form_value("next"),
                     "accent": request.form_value("accent"),
                     "bg": request.form_value("bg"),
+                    "bg-overlay": request.form_value("bg-overlay"),
                     "font-size": request.form_value("font-size"),
+                    "font-family": request.form_value("font-family"),
+                    "font-weight": request.form_value("font-weight"),
+                    "line-height": request.form_value("line-height"),
                     "density": request.form_value("density"),
                     "radius": request.form_value("radius"),
                     "glass": request.form_value("glass"),
@@ -4298,20 +4330,35 @@ class UiApp:
             collapsed = ui_store.load_ui_prefs(self.root)
             return self._ui_prefs_response(is_json, next_url, collapsed)
         if action == "set-appearance":
-            # Cài đặt giao diện (GĐ4): form đầy đủ gửi theme + đủ 6
+            # Cài đặt giao diện (GĐ4): form đầy đủ gửi theme + các
             # khóa cài đặt trong một lần lưu. Kiểm tra toàn bộ trước
-            # khi ghi — một giá trị lạ/thiếu (kể cả theme lạ) thì từ
-            # chối toàn bộ (400, không ghi gì). Client cũ của GĐ1
-            # không gửi theme vẫn được giữ nguyên theme hiện tại.
-            # Audit 1 dòng cho mỗi khóa thật sự đổi; theme đổi dùng
-            # đúng action audit cũ "ui-prefs-theme".
+            # khi ghi — một giá trị lạ/thiếu khóa gốc (kể cả theme
+            # lạ) thì từ chối toàn bộ (400, không ghi gì). Client cũ
+            # của GĐ1 không gửi theme vẫn được giữ nguyên theme hiện
+            # tại; khóa bổ sung 03/12/2026 vắng mặt thì giữ nguyên
+            # giá trị hiện tại, có gửi mà lạ thì vẫn 400. Nền
+            # "custom" chỉ nhận khi đã có ảnh tự chọn. Audit 1 dòng
+            # cho mỗi khóa thật sự đổi; theme đổi dùng đúng action
+            # audit cũ "ui-prefs-theme".
             values = {}
-            for key in ui_store.UI_APPEARANCE_SETTING_KEYS:
+            for key in ui_store.UI_APPEARANCE_CORE_SETTING_KEYS:
                 value = data.get(key) or ""
                 if value not in ui_store.UI_APPEARANCE_VALUES[key]:
                     return self._with_security(Response.text(
                         400, "giao diện không hợp lệ"))
                 values[key] = value
+            for key in ui_store.UI_APPEARANCE_EXTRA_SETTING_KEYS:
+                value = data.get(key) or ""
+                if not value:
+                    continue
+                if value not in ui_store.UI_APPEARANCE_VALUES[key]:
+                    return self._with_security(Response.text(
+                        400, "giao diện không hợp lệ"))
+                values[key] = value
+            if values.get("bg") == "custom" \
+                    and not ui_store.has_custom_bg(self.root):
+                return self._with_security(Response.text(
+                    400, "giao diện không hợp lệ"))
             theme = data.get("theme") or ""
             if theme:
                 if theme not in ui_store.UI_THEME_VALUES:
@@ -4336,9 +4383,68 @@ class UiApp:
             self._save_prefs_chat_draft(data)
             collapsed = ui_store.load_ui_prefs(self.root)
             return self._ui_prefs_response(is_json, next_url, collapsed)
+        if action == "upload-bg-custom":
+            # Tai anh nen tu chon (bo sung 03/12/2026): chi form
+            # multipart (JSON khong mang file -> 400). CSRF + dang
+            # nhap nhu moi POST ui-prefs (da kiem o tren). Kiem
+            # magic bytes PNG/JPG/WebP + gioi han 5 MB o tang
+            # store; ten file co dinh phia may chu. Tai xong nen
+            # thanh "custom" ngay. Audit anh (duoi cu -> duoi moi)
+            # + audit khoa bg khi that su doi, nhu cac khoa
+            # appearance khac.
+            if is_json:
+                return self._with_security(Response.text(
+                    400, "ảnh nền không hợp lệ"))
+            upload = request.form_file("bg_file")
+            data_bytes = upload.get("data") if upload else None
+            if not data_bytes:
+                return self._with_security(Response.text(
+                    400, "ảnh nền không hợp lệ"))
+            if len(data_bytes) > ui_store.CUSTOM_BG_MAX_BYTES:
+                return self._with_security(Response.text(
+                    400, "ảnh nền quá 5 MB"))
+            old_ext = None
+            loaded = ui_store.load_custom_bg(self.root)
+            if loaded is not None:
+                old_ext = ui_store.detect_custom_bg(loaded[0])[0]
+            try:
+                ext, _content_type = ui_store.save_custom_bg(
+                    self.root, data_bytes)
+            except ValueError:
+                return self._with_security(Response.text(
+                    400, "ảnh nền không hợp lệ"))
+            old_appearance, new_appearance = \
+                ui_store.set_ui_appearance(
+                    self.root, {"bg": "custom"})
+            self._audit(request.client_ip, "ui-prefs-bg-custom",
+                        "center", old_ext, ext, "ok")
+            if old_appearance["bg"] != new_appearance["bg"]:
+                self._audit(request.client_ip,
+                            "ui-prefs-appearance", "center",
+                            "bg:%s" % old_appearance["bg"],
+                            "bg:custom", "ok")
+            collapsed = ui_store.load_ui_prefs(self.root)
+            return self._ui_prefs_response(is_json, next_url, collapsed)
+        if action == "remove-bg-custom":
+            # Go anh nen tu chon (bo sung 03/12/2026): xoa file +
+            # nen ve mac dinh "none" khi dang dung anh tu chon.
+            # Khong co anh van thanh cong (idempotent).
+            old_appearance = ui_store.load_ui_appearance(self.root)
+            removed = ui_store.remove_custom_bg(self.root)
+            if old_appearance.get("bg") == "custom":
+                ui_store.set_ui_appearance(
+                    self.root, {"bg": "none"})
+                self._audit(request.client_ip,
+                            "ui-prefs-appearance", "center",
+                            "bg:custom", "bg:none", "ok")
+            self._audit(request.client_ip, "ui-prefs-bg-custom",
+                        "center", removed, None, "ok")
+            collapsed = ui_store.load_ui_prefs(self.root)
+            return self._ui_prefs_response(is_json, next_url, collapsed)
         if action == "reset-appearance":
-            # Ve mac dinh giao dien (GD1): reset 6 khoa cai dat, giu
-            # theme + sidebar; ghi 1 dong audit.
+            # Ve mac dinh giao dien (GD1): reset cac khoa cai dat
+            # (ke ca khoa bo sung 03/12/2026; anh nen tu chon tren
+            # dia duoc giu), giu theme + sidebar; ghi 1 dong audit.
             ui_store.reset_ui_appearance(self.root)
             self._audit(request.client_ip, "ui-prefs-appearance-reset",
                         "center", None, "defaults", "ok")

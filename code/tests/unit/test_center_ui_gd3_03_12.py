@@ -319,8 +319,12 @@ class TestGd3CssJs(unittest.TestCase):
         self.assertIn(".msg--owner, .msg--account { max-width: 62%; }",
                       APP_CSS)
         self.assertIn(".msg--report {\n  max-width: 860px;", APP_CSS)
-        self.assertIn("font-size: var(--fs-base); line-height: 1.55;",
-                      APP_CSS)
+        # (Bo sung 03/12/2026) Gian dong qua token --lh-base
+        # (mac dinh 1.55) de khoa line-height ap ca the bao cao.
+        self.assertIn(
+            "font-size: var(--fs-base); line-height: var(--lh-base);",
+            APP_CSS)
+        self.assertIn("--lh-base: 1.55", APP_CSS)
         self.assertIn("background: var(--msg-owner-bg)", APP_CSS)
         self.assertIn("background: var(--msg-account-bg)", APP_CSS)
 

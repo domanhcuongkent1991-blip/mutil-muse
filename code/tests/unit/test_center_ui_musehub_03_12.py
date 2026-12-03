@@ -147,31 +147,33 @@ class TestRadiusShadowTokens(unittest.TestCase):
 
 class TestChatFullHeight(unittest.TestCase):
     def test_desktop_section_flex_full_height(self):
-        # (Sua loi bo cuc 03/12/2026) Section giu chieu cao
-        # xac dinh calc(100vh - 266px) de hop tin cuon noi bo,
-        # nhung san min-height nang tu 560px len 900px (du
-        # phan co dinh ~545px + hop 320px); san 560px cu +
-        # min-height: 0 o wrap lam vung tin bi ep thanh dai
-        # mong tren trinh duyet that.
+        # (Bo sung 03/12/2026 21:35 — thay san 900px cua sua loi
+        # 19:27) San 900px lam section cao hon vung man hinh con
+        # trong o man 1080p thuong: trang phai cuon, o nhap roi
+        # xuong duoi mep man hinh thanh the rieng, vung tin nhin
+        # thay chi mot phan. Nay section cao tron vung con trong
+        # calc(100dvh - 190px) (chrome that sau GD1: thanh tren
+        # 69 + h1 67 + dem day 40 + khe 14), san 600px; vung tin
+        # san 280px van khong bi ep thanh dai mong.
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
         section = _css_block(block, ".center-chat-section")
         self.assertIn("display: flex", section)
-        self.assertIn("height: calc(100vh - 266px)", section)
-        self.assertIn("min-height: 900px", section)
+        self.assertIn("height: calc(100dvh - 190px)", section)
+        self.assertIn("min-height: 600px", section)
         box = _css_block(block, ".center-chat-section .center-chat-box")
         self.assertIn("flex: 1", box)
-        self.assertIn("min-height: 320px", box)
+        self.assertIn("min-height: 280px", box)
         rooms = _css_block(block, ".center-chat-rooms")
         self.assertIn("overflow-y: auto", rooms)
         form = _css_block(block, ".center-chat-form")
         self.assertIn("position: static", form)
 
     def test_desktop_message_area_cannot_be_crushed(self):
-        # Wrap + hop co san 320px (khong con min-height: 0 o
+        # Wrap + hop co san 280px (khong con min-height: 0 o
         # wrap): phan co dinh vuot san section thi cot chat
-        # tran xuong (trang cuon) thay vi ep vung tin. Layout/
-        # main giu min-height: 0 de chuoi chieu cao xac dinh
-        # cho cuon noi bo cua hop + cot phong.
+        # tran xuong (trang cuon) thay vi ep vung tin thanh dai
+        # mong. Layout/main giu min-height: 0 de chuoi chieu cao
+        # xac dinh cho cuon noi bo cua hop + cot phong.
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
         layout = _css_block(block, ".center-chat-layout")
         self.assertIn("flex: 1", layout)
@@ -181,15 +183,15 @@ class TestChatFullHeight(unittest.TestCase):
         self.assertIn("min-height: 0", main)
         wrap = _css_block(block, ".center-chat-box-wrap")
         self.assertIn("flex: 1", wrap)
-        self.assertIn("min-height: 320px", wrap)
+        self.assertIn("min-height: 280px", wrap)
         self.assertNotIn("min-height: 0", wrap)
-        # San section phai du phan co dinh + san hop: 900px
-        # lon hon san hop 320px cong ngan sach co dinh toi
-        # thieu (h2 + dau phong + o loc + form rut gon).
+        # San section phai du phan co dinh da rut gon + san hop:
+        # 600px lon hon san hop 280px cong ngan sach co dinh toi
+        # thieu (h2 + dau phong + o loc + form rut gon ~320px).
         section = _css_block(block, ".center-chat-section")
         section_min = int(re.search(r"min-height:\s*(\d+)px",
                                     section).group(1))
-        self.assertGreaterEqual(section_min, 320 + 500)
+        self.assertGreaterEqual(section_min, 280 + 320)
 
     def test_scroll_button_and_pill_fit_inside_wrap(self):
         # Nut Ve cuoi (bottom 25 + cao 44) va vien tin moi
