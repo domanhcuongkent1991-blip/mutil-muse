@@ -635,16 +635,27 @@ UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades",
                        "system": "system"}
 
 # -- Khóa giao diện (GĐ1 giao diện toàn bộ, 03/12/2026) --------------
-# 7 khóa cấp cao nhất cùng cấp với "theme" (không nằm trong
+# Khóa cấp cao nhất cùng cấp với "theme" (không nằm trong
 # "collapsed"): màu nhấn, nền preset, cỡ chữ, độ gọn, bo góc, mức
 # kính, trạng thái thanh bên. Chỉ nhận giá trị trong bảng đóng dưới
 # đây (preset đã đo tương phản); giá trị lạ khi POST -> handler từ
 # chối toàn bộ (400, không ghi gì); giá trị lạ/thiếu khi đọc -> mặc
 # định từng khóa, không crash, không ghi đè file hỏng.
+# (Bổ sung 03/12/2026) thêm nền ảnh tự chọn ("custom", chỉ nhận khi
+# đã có ảnh tải lên — handler kiểm tra), lớp phủ nền ảnh
+# ("bg-overlay") và định dạng chữ ("font-family"/"font-weight"/
+# "line-height" — phông hệ thống đóng gói sẵn, không tải phông
+# ngoài).
 UI_APPEARANCE_VALUES = {
     "accent": ("tim", "xanh-duong", "xanh-ngoc", "hong-dam"),
-    "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi"),
+    "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi",
+           "custom"),
+    "bg-overlay": ("0", "25", "50", "75"),
     "font-size": ("nho", "vua", "lon"),
+    "font-family": ("mac-dinh", "he-thong", "serif", "mono",
+                    "rounded"),
+    "font-weight": ("thuong", "dam"),
+    "line-height": ("gon", "vua", "thoang"),
     "density": ("thoang", "gon"),
     "radius": ("vuong", "vua", "tron"),
     "glass": ("dac", "vua", "nhe"),
@@ -653,7 +664,11 @@ UI_APPEARANCE_VALUES = {
 UI_APPEARANCE_DEFAULTS = {
     "accent": "tim",
     "bg": "none",
+    "bg-overlay": "50",
     "font-size": "vua",
+    "font-family": "mac-dinh",
+    "font-weight": "thuong",
+    "line-height": "vua",
     "density": "thoang",
     "radius": "vua",
     "glass": "vua",
@@ -662,15 +677,162 @@ UI_APPEARANCE_DEFAULTS = {
 UI_APPEARANCE_KEYS = tuple(UI_APPEARANCE_VALUES)
 # Khóa giao diện của mục Cài đặt giao diện (GĐ4) — "sidebar" có
 # action riêng (set-sidebar) nên không nằm trong set-appearance.
-UI_APPEARANCE_SETTING_KEYS = ("accent", "bg", "font-size", "density",
-                              "radius", "glass")
+UI_APPEARANCE_SETTING_KEYS = ("accent", "bg", "bg-overlay",
+                              "font-size", "font-family",
+                              "font-weight", "line-height",
+                              "density", "radius", "glass")
+# 6 khóa cài đặt gốc của GĐ4: client cũ không gửi 4 khóa bổ sung
+# 03/12/2026 vẫn lưu được (khóa bổ sung vắng mặt = giữ nguyên giá
+# trị hiện tại, như tiền lệ client cũ không gửi theme).
+UI_APPEARANCE_CORE_SETTING_KEYS = ("accent", "bg", "font-size",
+                                   "density", "radius", "glass")
+UI_APPEARANCE_EXTRA_SETTING_KEYS = tuple(
+    key for key in UI_APPEARANCE_SETTING_KEYS
+    if key not in UI_APPEARANCE_CORE_SETTING_KEYS)
+
+# -- Ảnh nền tự chọn (bổ sung 03/12/2026) ---------------------------
+# Ảnh chủ nhân tải lên lưu phía máy chủ trong thư mục dữ liệu UI
+# (ui-config/bg-custom.<ext>), tên file cố định phía máy chủ (không
+# dùng tên người dùng gửi — tránh path traversal), phục vụ qua route
+# cùng nguồn /static/bg-custom. Chỉ nhận PNG/JPG/WebP theo magic
+# bytes (không chỉ đuôi file), tối đa 5 MB, lưu nguyên bản (không
+# resize/cắt — máy tính không có thư viện xử lý ảnh PIL).
+CUSTOM_BG_MAX_BYTES = 5 * 1024 * 1024
+_CUSTOM_BG_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def detect_custom_bg(data):
+    """Nhận diện ảnh nền tự chọn theo magic bytes.
+
+    Trả về ``(ext, content_type)`` cho PNG/JPG/WebP, ``None`` khi
+    dữ liệu không phải 1 trong 3 định dạng (kể cả file rỗng/quá
+    ngắn). Không nhìn tên file hay Content-Type người dùng gửi.
+    """
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 12:
+        return None
+    head = bytes(data[:12])
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png", _CUSTOM_BG_TYPES["png"]
+    if head[:3] == b"\xff\xd8\xff":
+        return "jpg", _CUSTOM_BG_TYPES["jpg"]
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp", _CUSTOM_BG_TYPES["webp"]
+    return None
+
+
+def _custom_bg_file(root):
+    """Đường dẫn file ảnh nền tự chọn đang có, hoặc None.
+
+    Chỉ xét 3 tên cố định phía máy chủ; file tồn tại nhưng magic
+    bytes không khớp định dạng theo đuôi (file hỏng/bị thay tay)
+    thì coi như không có ảnh.
+    """
+    base = Path(root) / "ui-config"
+    for ext, content_type in _CUSTOM_BG_TYPES.items():
+        path = base / ("bg-custom." + ext)
+        try:
+            with open(path, "rb") as handle:
+                head = handle.read(12)
+        except OSError:
+            continue
+        detected = detect_custom_bg(head)
+        if detected is not None and detected[0] == ext:
+            return path
+    return None
+
+
+def has_custom_bg(root):
+    """True khi đã có ảnh nền tự chọn hợp lệ trên đĩa."""
+    return _custom_bg_file(root) is not None
+
+
+def load_custom_bg(root):
+    """Đọc ảnh nền tự chọn -> ``(bytes, content_type)`` hoặc None.
+
+    Route phục vụ dùng hàm này; file thiếu/hỏng/quá giới hạn (bị
+    thay tay ngoài luồng tải lên) -> None (route trả 404).
+    """
+    path = _custom_bg_file(root)
+    if path is None:
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) > CUSTOM_BG_MAX_BYTES:
+        return None
+    detected = detect_custom_bg(data)
+    if detected is None:
+        return None
+    return data, detected[1]
+
+
+def save_custom_bg(root, data):
+    """Lưu ảnh nền tự chọn (nguyên bản, ghi nguyên tử, quyền 600).
+
+    Kiểm tra trước khi ghi: rỗng/quá 5 MB/magic bytes lạ ->
+    ``ValueError``, không ghi gì. Ghi vào tên cố định
+    ``bg-custom.<ext>`` theo định dạng thật và xóa biến thể đuôi
+    còn lại để luôn chỉ có 1 ảnh. Trả về ``(ext, content_type)``.
+    """
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise ValueError("ảnh nền không hợp lệ")
+    if len(data) > CUSTOM_BG_MAX_BYTES:
+        raise ValueError("ảnh nền quá 5 MB")
+    detected = detect_custom_bg(data)
+    if detected is None:
+        raise ValueError("ảnh nền không hợp lệ")
+    ext, content_type = detected
+    base = Path(root) / "ui-config"
+    with _ui_prefs_lock(root):
+        base.mkdir(parents=True, exist_ok=True)
+        target = base / ("bg-custom." + ext)
+        tmp_path = base / ("bg-custom." + ext + ".tmp")
+        with open(tmp_path, "wb") as handle:
+            handle.write(bytes(data))
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, target)
+        for other in _CUSTOM_BG_TYPES:
+            if other != ext:
+                try:
+                    (base / ("bg-custom." + other)).unlink()
+                except OSError:
+                    pass
+    return ext, content_type
+
+
+def remove_custom_bg(root):
+    """Xóa ảnh nền tự chọn (mọi biến thể đuôi). Trả về đuôi của ảnh
+    đã xóa, hoặc None khi không có ảnh."""
+    with _ui_prefs_lock(root):
+        current = _custom_bg_file(root)
+        removed = None
+        if current is not None:
+            removed = current.suffix.lstrip(".")
+        base = Path(root) / "ui-config"
+        for ext in _CUSTOM_BG_TYPES:
+            try:
+                (base / ("bg-custom." + ext)).unlink()
+            except OSError:
+                pass
+    return removed
 
 
 def _normalize_appearance(data):
-    """Chuẩn hóa 7 khóa giao diện từ dữ liệu ui_prefs thô.
+    """Chuẩn hóa các khóa giao diện từ dữ liệu ui_prefs thô.
 
     Khóa thiếu hoặc giá trị lạ -> mặc định của khóa đó; luôn trả đủ
-    7 khóa. Dữ liệu không phải dict -> toàn bộ mặc định.
+    mọi khóa trong ``UI_APPEARANCE_VALUES``. Dữ liệu không phải
+    dict -> toàn bộ mặc định.
     """
     appearance = dict(UI_APPEARANCE_DEFAULTS)
     if isinstance(data, dict):
@@ -687,10 +849,12 @@ def _load_ui_prefs_raw(root):
 
     ``collapsed``: dict đủ 13 khóa (file hỏng -> mặc định, log 1 dòng
     như ``load_ui_prefs`` cũ); ``theme``: "light"/"dark"/"system"
-    (thiếu/lạ -> "light"); ``appearance``: dict đủ 7 khóa giao diện
-    (thiếu/lạ -> mặc định từng khóa); ``khóa-lạ``: dict khóa
-    top-level ngoài version/collapsed/theme + 7 khóa giao diện (giữ
-    nguyên khi ghi lại, luật GC-02).
+    (thiếu/lạ -> "light"); ``appearance``: dict đủ các khóa giao
+    diện (thiếu/lạ -> mặc định từng khóa; ``bg`` = "custom" mà
+    không còn ảnh tự chọn trên đĩa -> về "none" khi đọc, không ghi
+    đè file); ``khóa-lạ``: dict khóa top-level ngoài
+    version/collapsed/theme + các khóa giao diện (giữ nguyên khi
+    ghi lại, luật GC-02).
     """
     data = read_json_file(_ui_prefs_path(root))
     if data is None:
@@ -711,6 +875,10 @@ def _load_ui_prefs_raw(root):
     if theme not in UI_THEME_VALUES:
         theme = UI_THEME_DEFAULT
     appearance = _normalize_appearance(data)
+    if appearance.get("bg") == "custom" and not has_custom_bg(root):
+        # Anh tu chon da bi go/xoa ngoai luong (hoac file hong):
+        # doc ve "none" de CSS khong goi route anh khong ton tai.
+        appearance["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
     extra = {}
     if isinstance(data, dict):
         known = ("version", "collapsed", "theme") + UI_APPEARANCE_KEYS
@@ -730,9 +898,9 @@ def load_ui_theme(root):
 
 
 def load_ui_appearance(root):
-    """Đọc theme + 7 khóa giao diện trong 1 lần đọc file.
+    """Đọc theme + các khóa giao diện trong 1 lần đọc file.
 
-    Trả về dict đủ khóa: ``theme`` + 7 khóa trong
+    Trả về dict đủ khóa: ``theme`` + các khóa trong
     ``UI_APPEARANCE_VALUES``; khóa thiếu/lạ -> mặc định từng khóa.
     Tầng response dùng hàm này để gắn thuộc tính ``data-*`` lên thẻ
     html (1 lần đọc/trang đầy đủ như theme trước đây).
@@ -758,7 +926,7 @@ def load_ui_prefs_settings(root):
 
     Trả về ``(collapsed, theme, appearance)``: ``collapsed`` đủ 13
     khóa node, ``theme`` là "light"/"dark"/"system", ``appearance``
-    đủ 7 khóa giao diện. Handler trang Cài đặt dùng hàm này thay vì
+    đủ các khóa giao diện. Handler trang Cài đặt dùng hàm này thay vì
     đọc file hai lần để vừa lấy trạng thái node vừa đánh dấu sẵn
     mọi lựa chọn trong mục Cài đặt giao diện.
     """
@@ -824,7 +992,7 @@ def set_ui_appearance(root, values):
     Kiểm tra đủ trước khi ghi: khóa lạ hoặc giá trị ngoài bảng đóng
     -> ValueError, không ghi gì (handler trả 400). Chỉ khóa có mặt
     trong ``values`` mới đổi; khóa còn lại giữ nguyên. Trả về
-    (dict_cũ, dict_mới) đủ 7 khóa để handler ghi audit từng khóa
+    (dict_cũ, dict_mới) đủ các khóa để handler ghi audit từng khóa
     thật sự đổi.
     """
     if not isinstance(values, dict) or not values:
@@ -845,13 +1013,17 @@ def set_ui_appearance(root, values):
 def set_ui_appearance_settings(root, values, theme):
     """Ghi một lần lưu của mục Cài đặt giao diện (GĐ4).
 
-    ``values`` phải đủ đúng 6 khóa trong
-    ``UI_APPEARANCE_SETTING_KEYS`` và ``theme`` phải thuộc
-    ``UI_THEME_VALUES``. Mọi khóa/giá trị được kiểm tra trước khi
-    lấy khóa ghi: một giá trị lạ hoặc một khóa thừa/thiếu làm hàm
-    ném ``ValueError`` và không ghi gì. Khi hợp lệ, theme + 6 khóa
-    giao diện được ghi trong cùng một lần ghi nguyên tử, giữ nguyên
-    trạng thái node, khóa ``sidebar`` và khóa lạ top-level.
+    ``values`` phải đủ 6 khóa gốc trong
+    ``UI_APPEARANCE_CORE_SETTING_KEYS``; 4 khóa bổ sung 03/12/2026
+    (``UI_APPEARANCE_EXTRA_SETTING_KEYS``) được phép vắng mặt
+    (client cũ — khóa vắng giữ nguyên giá trị hiện tại) nhưng khóa
+    ngoài ``UI_APPEARANCE_SETTING_KEYS`` vẫn bị từ chối.
+    ``theme`` phải thuộc ``UI_THEME_VALUES``. Mọi khóa/giá trị được
+    kiểm tra trước khi lấy khóa ghi: một giá trị lạ hoặc một khóa
+    thừa/thiếu làm hàm ném ``ValueError`` và không ghi gì. Khi hợp
+    lệ, theme + các khóa giao diện được ghi trong cùng một lần ghi
+    nguyên tử, giữ nguyên trạng thái node, khóa ``sidebar`` và
+    khóa lạ top-level.
 
     Trả về ``(appearance_cũ, appearance_mới, theme_cũ, theme_mới)``
     để handler ghi audit đúng từng khóa thật sự đổi.
@@ -859,10 +1031,11 @@ def set_ui_appearance_settings(root, values, theme):
     if theme not in UI_THEME_VALUES:
         raise ValueError("theme không hợp lệ")
     if not isinstance(values, dict) \
-            or set(values) != set(UI_APPEARANCE_SETTING_KEYS):
+            or not set(UI_APPEARANCE_CORE_SETTING_KEYS) <= set(values) \
+            or not set(values) <= set(UI_APPEARANCE_SETTING_KEYS):
         raise ValueError("giao diện không hợp lệ")
-    for key in UI_APPEARANCE_SETTING_KEYS:
-        if values[key] not in UI_APPEARANCE_VALUES[key]:
+    for key, value in values.items():
+        if value not in UI_APPEARANCE_VALUES[key]:
             raise ValueError("giao diện không hợp lệ")
     with _ui_prefs_lock(root):
         collapsed, old_theme, old_appearance, extra = \
@@ -886,8 +1059,10 @@ def set_ui_sidebar(root, state):
 
 
 def reset_ui_appearance(root):
-    """Về mặc định giao diện: reset 6 khóa cài đặt giao diện về mặc
-    định, giữ ``theme`` và ``sidebar``. Trả về dict cũ đủ 7 khóa."""
+    """Về mặc định giao diện: reset các khóa cài đặt giao diện về
+    mặc định (kể cả khóa bổ sung 03/12/2026; ảnh nền tự chọn trên
+    đĩa được giữ, chỉ khóa ``bg`` về "none"), giữ ``theme`` và
+    ``sidebar``. Trả về dict cũ đủ các khóa."""
     with _ui_prefs_lock(root):
         collapsed, theme, old_appearance, extra = _load_ui_prefs_raw(root)
         new_appearance = dict(old_appearance)

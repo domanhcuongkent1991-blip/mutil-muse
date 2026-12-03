@@ -51,6 +51,13 @@ APP_CSS = """
   --sidebar-w: 264px;
   --glass-bg: rgba(255, 255, 255, 0.94); --glass-blur: 14px;
   --scrim: rgba(255, 255, 255, 0.6);
+  /* Token bo sung 03/12/2026: lop phu nen anh tu chon (mau nen
+     trang #f2f0eb o muc 50% mac dinh) + dinh dang chu (phong he
+     thong dong goi san, do dam, gian dong). */
+  --bg-overlay: rgba(242, 240, 235, 0.5);
+  --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fw-base: 400; --lh-base: 1.55;
   /* Mau mau cho o chon mau nhan o Cai dat giao dien (GD4): token
      rieng de rule nen khong ghi cung hex ngoai khoi token. */
   --swatch-xanh-duong: #1d4ed8; --swatch-xanh-ngoc: #115e59;
@@ -79,6 +86,7 @@ html[data-theme="hades"] {
   --accent-ink: #0b1220;
   --glass-bg: rgba(13, 21, 48, 0.94);
   --scrim: rgba(0, 0, 0, 0.6);
+  --bg-overlay: rgba(4, 6, 15, 0.5);
 }
 /* Theme tu dong (GD1): khoi token toi lap lai duoi media query cho
    data-theme="system" — test ghim hai khoi khop nhau tung token. */
@@ -102,6 +110,7 @@ html[data-theme="hades"] {
     --accent-ink: #0b1220;
     --glass-bg: rgba(13, 21, 48, 0.94);
     --scrim: rgba(0, 0, 0, 0.6);
+    --bg-overlay: rgba(4, 6, 15, 0.5);
   }
   html[data-theme="system"] .tab .badge { color: #0b1220; }
   html[data-theme="system"] .tab.active[data-tab="alerts"] .badge {
@@ -172,6 +181,61 @@ html[data-bg]:not([data-bg="none"]) body::after {
   content: ""; position: fixed; inset: 0; z-index: -1;
   background: var(--scrim);
 }
+/* Nen anh tu chon (bo sung 03/12/2026): anh cung nguon
+   /static/bg-custom (CSP img-src 'self' giu nguyen); lop phu
+   mau nen trang theo khoa bg-overlay thay scrim preset. Be mat
+   chua chu (the, bong bong, form, bang) luon dac o moi muc phu.
+   Tuong phan chu chinh tren lop phu muc cao nhat (75%, anh xau
+   nhat den/trang) da do >= 4,5:1 ca 2 theme (test bo sung). */
+html[data-bg="custom"] body::before {
+  background-image: url("/static/bg-custom");
+}
+html[data-bg][data-bg="custom"] body::after {
+  background: var(--bg-overlay);
+}
+html[data-bg-overlay="0"] { --bg-overlay: rgba(242, 240, 235, 0); }
+html[data-bg-overlay="25"] { --bg-overlay: rgba(242, 240, 235, 0.25); }
+html[data-bg-overlay="75"] { --bg-overlay: rgba(242, 240, 235, 0.75); }
+html[data-theme="hades"][data-bg-overlay="0"] {
+  --bg-overlay: rgba(4, 6, 15, 0);
+}
+html[data-theme="hades"][data-bg-overlay="25"] {
+  --bg-overlay: rgba(4, 6, 15, 0.25);
+}
+html[data-theme="hades"][data-bg-overlay="75"] {
+  --bg-overlay: rgba(4, 6, 15, 0.75);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"][data-bg-overlay="0"] {
+    --bg-overlay: rgba(4, 6, 15, 0);
+  }
+  html[data-theme="system"][data-bg-overlay="25"] {
+    --bg-overlay: rgba(4, 6, 15, 0.25);
+  }
+  html[data-theme="system"][data-bg-overlay="75"] {
+    --bg-overlay: rgba(4, 6, 15, 0.75);
+  }
+}
+/* Dinh dang chu (bo sung 03/12/2026): phong he thong dong goi
+   san (khong tai phong ngoai — CSP font-src mac dinh 'self' tu
+   default-src), do dam va gian dong qua token. */
+html[data-font-family="he-thong"] {
+  --font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+}
+html[data-font-family="serif"] {
+  --font-family: Georgia, "Times New Roman", "Noto Serif", serif;
+}
+html[data-font-family="mono"] {
+  --font-family: ui-monospace, "Cascadia Mono", Consolas,
+    "Liberation Mono", monospace;
+}
+html[data-font-family="rounded"] {
+  --font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", Roboto,
+    Arial, sans-serif;
+}
+html[data-font-weight="dam"] { --fw-base: 600; }
+html[data-line-height="gon"] { --lh-base: 1.4; }
+html[data-line-height="thoang"] { --lh-base: 1.75; }
 /* Thanh ben thu gon (GD1): chi doi chieu rong cot dieu huong. */
 html[data-sidebar="rail"] { --sidebar-w: 72px; }
 /* Ghi de rieng trong theme toi (frag-04 §2.7 — chu trang tren nen mau
@@ -191,9 +255,9 @@ html[data-theme="hades"] .plat.zalo { color: #fff; }
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 0 12px 40px; color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  font-size: var(--fs-base); line-height: 1.55; background: var(--page);
+  font-family: var(--font-family); font-weight: var(--fw-base);
+  font-size: var(--fs-base); line-height: var(--lh-base);
+  background: var(--page);
 }
 @media (min-width: 700px) {
   body { max-width: 1100px; margin: 0 auto; }
@@ -740,7 +804,14 @@ textarea { min-height: 90px; font-family: inherit; }
   height: 65vh; min-height: 400px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--surface); padding: 12px;
-  box-shadow: var(--shadow-soft);
+  box-shadow: var(--shadow-soft); overscroll-behavior: contain;
+}
+/* Dem day vung cuon (bo sung 03/12/2026): bong bong cuoi khong
+   bi cat sat mep duoi khi cuon toi day — khoang dem nay nam
+   trong vung cuon (pseudo-element luon sau moi bong bong, JS
+   chen bong bong bang appendChild khong cham toi). */
+.center-chat-box::after {
+  content: ""; display: block; height: 16px;
 }
 .center-chat-box--static { margin: 8px 0; }
 /* Phuong an B2 (21/11 — THIET-KE-KHUNG-CHAT-B-21-11.md §3.3): hop
@@ -790,35 +861,63 @@ textarea { min-height: 90px; font-family: inherit; }
    Man cao: wrap co gian tron phan con lai, form o day
    section. Form rut gon tren desktop (checkbox Gui cho xep
    ngang, le/textarea gon hon) de giam phan co dinh, giu
-   nguyen truong + ghi chu + dich cham 44px. */
+   nguyen truong + ghi chu + dich cham 44px.
+   (Bo sung 03/12/2026 21:35 — chu nhan thay tren trinh duyet
+   that: khung chat qua be, vung tin chi khoang 1/4 man hinh,
+   bong bong cuoi bi cat o day khung, o nhap nam the rieng ben
+   duoi.) Nguyen nhan: san min-height 900px lam section cao hon
+   vung man hinh con trong o man 1080p thuong (viewport ~1000px
+   tru chrome 266px chi con ~734px) nen trang phai cuon, form
+   roi xuong duoi mep man hinh thanh the rieng va vung tin
+   nhin thay chi mot phan. Cach sua: bo san 900px, section cao
+   tron vung con trong calc(100dvh - 190px) — chrome that sau
+   GD1 (thanh tren 69 + h1 67 + dem day 40 + khe 14; thanh tab
+   ngang 90px cua B2 da thanh thanh ben co dinh tu GD1) — san
+   600px cho man rat thap; phan co dinh rut gon them (tieu de,
+   o loc, form) de vung tin lay phan con lai; cot chat thanh
+   MOT khung chung (nen + vien + bo goc + bong) chua dau phong,
+   o loc, vung tin cuon va o nhap dinh day cung khung (form bo
+   the rieng, chi con duong ke ngan). San vung tin 280px: nut
+   Ve cuoi (25 + 44) va vien tin moi (81 + 44) van nam gon
+   trong wrap. Hop dong DOM/JS giu nguyen: o nhap van ngoai
+   fragment, vien/nut neo theo wrap, nhap/polling khong doi. */
 @media (min-width: 721px) {
   .center-chat-section {
     display: flex; flex-direction: column;
-    height: calc(100vh - 266px); min-height: 900px;
+    height: calc(100dvh - 190px); min-height: 600px;
   }
-  .center-chat-section > h2 { margin: 8px 0 4px; }
+  .center-chat-section > h2 { margin: 4px 0 6px; font-size: 21px; }
   .center-chat-layout { flex: 1; min-height: 0; align-items: stretch; }
   .center-chat-rooms { overflow-y: auto; }
   .center-chat-main {
     display: flex; flex-direction: column; min-height: 0;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+    padding: 10px 12px;
   }
-  .center-chat-main > h2 { margin: 8px 0 4px; font-size: 19px; }
-  .center-sender-filter { margin: 4px 0; }
+  .center-chat-room-head { margin: 0; font-size: 17px; }
+  .center-typing-line { min-height: 20px; margin: 0; }
+  .center-chat-main > h2 { margin: 8px 0 2px; font-size: 16px; }
+  .center-sender-filter { margin: 4px 0; padding: 6px 10px; }
   .center-sender-filter label { margin: 0; }
   .center-sender-filter select { min-height: 44px; padding: 8px 12px; }
-  .center-chat-box-wrap { flex: 1; min-height: 320px; display: flex; }
+  .center-chat-box-wrap { flex: 1; min-height: 280px; display: flex; }
   .center-chat-section .center-chat-box {
-    height: auto; flex: 1; min-height: 320px;
+    height: auto; flex: 1; min-height: 280px;
+    border-radius: var(--radius-md); box-shadow: none;
   }
-  .center-chat-form { position: static; padding: 4px 0 8px; }
+  .center-chat-form {
+    position: static; flex: 0 0 auto; margin-top: auto;
+    padding: 8px 0 2px;
+  }
   .center-chat-form label,
-  .center-chat-form .field-label { margin: 6px 0 2px; }
-  .center-chat-form textarea { height: 64px; }
+  .center-chat-form .field-label { margin: 4px 0 2px; }
+  .center-chat-form textarea { height: 52px; }
   .center-chat-form .check-group {
     flex-direction: row; flex-wrap: wrap; gap: 2px 16px;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
   }
-  .center-chat-form .hint { margin-top: 2px; }
+  .center-chat-form .hint { margin-top: 2px; font-size: var(--fs-meta); }
 }
 /* Dong dan o cuoi tab Trung tam sang tab Chat (T3i). */
 .center-chat-lead { font-size: 16px; font-weight: 500; margin: 16px 0; }
@@ -1177,7 +1276,8 @@ textarea { min-height: 90px; font-family: inherit; }
 .msg--owner.msg--report { border-left-color: var(--purple); }
 .msg--report.msg--mention-owner { border-left-color: var(--purple); }
 .msg .msg-body--report {
-  font-size: var(--fs-base); line-height: 1.55; white-space: normal;
+  font-size: var(--fs-base); line-height: var(--lh-base);
+  white-space: normal;
 }
 .report-p { margin: 0 0 12px; }
 .report-list { margin: 0 0 12px; padding-left: 24px; }
@@ -1229,6 +1329,17 @@ textarea { min-height: 90px; font-family: inherit; }
   padding: 8px 10px; box-shadow: var(--shadow-soft);
 }
 .gd3-chat .center-sender-filter select { min-height: 44px; }
+/* (Bo sung 03/12/2026) Desktop: o nhap nam TRONG khung chat
+   chung (.center-chat-main da la the khung), khong con the
+   rieng ben duoi — chi duong ke ngan tren form. Mobile giu the
+   rieng + sticky nhu cu. */
+@media (min-width: 721px) {
+  .gd3-chat .center-chat-form {
+    background: transparent; border: none;
+    border-top: 1px solid var(--border); border-radius: 0;
+    box-shadow: none; padding: 8px 0 2px;
+  }
+}
 @media (max-width: 720px) {
   .msg--report { max-width: 100%; }
   .gd3-page .center-filters select,
@@ -1409,6 +1520,30 @@ textarea { min-height: 90px; font-family: inherit; }
 .appearance-bg-thumb--tim-khoi {
   background-image: url("/static/bg/tim-khoi");
 }
+.appearance-bg-thumb--custom {
+  background-image: url("/static/bg-custom");
+}
+/* Mau phong chu (bo sung 03/12/2026): chu "Aa" theo tung phong
+   he thong de xem truoc, cung stack voi token --font-family. */
+.appearance-ff-sample { font-size: 18px; line-height: 1; }
+.appearance-ff-sample--he-thong {
+  font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.appearance-ff-sample--serif {
+  font-family: Georgia, "Times New Roman", "Noto Serif", serif;
+}
+.appearance-ff-sample--mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas,
+    "Liberation Mono", monospace;
+}
+.appearance-ff-sample--rounded {
+  font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", Roboto,
+    Arial, sans-serif;
+}
+.appearance-fw-sample--dam { font-weight: 700; }
+/* Form tai/go anh nen tu chon (bo sung 03/12/2026). */
+.bg-custom-form { margin: 12px 0; }
+.bg-custom-form input[type="file"] { min-height: 44px; }
 .appearance-theme-sample {
   width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%;
   border: 1px solid var(--border); background: #fff;
@@ -1464,11 +1599,37 @@ textarea { min-height: 90px; font-family: inherit; }
   min-height: 44px;
 }
 .files-table-wrap { overflow-x: auto; }
-.files-table { width: 100%; border-collapse: collapse; }
+/* (Bo sung 03/12/2026 — chu nhan thay tren trinh duyet that:
+   cot hanh dong qua hep lam chu "Xoa" xuong dong "Xo / a", vai
+   cot khac cung hep gay xuong dong vun.) Bang co chieu rong
+   toi thieu va cuon ngang trong khung .files-table-wrap thay
+   vi ep cot; cot ngan (dung luong, ngay, phong, hanh dong) giu
+   chu mot dong, cot dai (ten file, vi tri luu) van xuong dong
+   duoc. Mobile <=720px bang chuyen thanh the (min-width ve 0 o
+   khoi mobile ben duoi) nen khong tran ngang 390px. */
+.files-table { width: 100%; min-width: 880px; border-collapse: collapse; }
 .files-table th, .files-table td {
   padding: 10px 8px; text-align: left; vertical-align: top;
   border-bottom: 1px solid var(--border); min-width: 0;
   overflow-wrap: anywhere;
+}
+.files-table td:nth-child(3) {
+  min-width: 110px; white-space: nowrap; overflow-wrap: normal;
+}
+.files-table td:nth-child(4) { min-width: 120px; }
+.files-table td:nth-child(5) {
+  min-width: 130px; white-space: nowrap; overflow-wrap: normal;
+}
+.files-table td:nth-child(6) {
+  min-width: 90px; white-space: nowrap; overflow-wrap: normal;
+}
+.files-table td:nth-child(8) { min-width: 140px; }
+.files-table .file-store { min-width: 180px; }
+.files-table .file-actions {
+  min-width: 96px; white-space: nowrap; overflow-wrap: normal;
+}
+.files-table .file-actions button {
+  white-space: nowrap; min-height: 44px;
 }
 .files-table tbody tr { min-height: var(--row-h); }
 .files-table .file-name a {
@@ -1530,6 +1691,7 @@ textarea { min-height: 90px; font-family: inherit; }
 .login-card .primary-action { min-height: 52px; width: 100%; }
 @media (max-width: 720px) {
   .files-table thead { display: none; }
+  .files-table { min-width: 0; }
   .files-table, .files-table tbody, .files-table tr,
   .files-table td { display: block; width: 100%; }
   .files-table tr.file-row {

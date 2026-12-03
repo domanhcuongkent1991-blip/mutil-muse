@@ -101,10 +101,12 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
     mặc định), "dark" (Tối Hades) hoặc "system" (tự động, GĐ1) ->
     ``data-theme`` tương ứng trên thẻ <html>; giá trị lạ -> "light".
     Thẻ html còn mang thuộc tính giao diện mặc định (data-accent,
-    data-bg, data-font, data-density, data-radius, data-glass,
-    data-sidebar); tầng response viết lại theo khóa đã lưu phía máy
-    chủ. Trang thiếu data-theme thì CSS mặc định về Superhuman (do
-    :root là sáng) — lớp dự phòng, không phải đường chính.
+    data-bg, data-bg-overlay, data-font, data-font-family,
+    data-font-weight, data-line-height, data-density, data-radius,
+    data-glass, data-sidebar); tầng response viết lại theo khóa đã
+    lưu phía máy chủ. Trang thiếu data-theme thì CSS mặc định về
+    Superhuman (do :root là sáng) — lớp dự phòng, không phải
+    đường chính.
     """
     data_theme = ui_data_theme(theme)
     topbar = ""
@@ -207,7 +209,9 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         body_attr = ' class="%s"' % esc(classes)
     return (
         "<!DOCTYPE html>\n<html lang=\"vi\" data-theme=\"%s\" "
-        "data-accent=\"tim\" data-bg=\"none\" data-font=\"vua\" "
+        "data-accent=\"tim\" data-bg=\"none\" data-bg-overlay=\"50\" "
+        "data-font=\"vua\" data-font-family=\"mac-dinh\" "
+        "data-font-weight=\"thuong\" data-line-height=\"vua\" "
         "data-density=\"thoang\" data-radius=\"vua\" "
         "data-glass=\"vua\" data-sidebar=\"open\">\n<head>\n"
         "<meta charset=\"utf-8\">\n"
@@ -2624,10 +2628,11 @@ def center_chat_tab_html(rooms, current_room, room_label, messages,
     """Tab Chat rieng, mo hinh A (v0.6.0, T3i — DOI Q-T3-05): cot
     trai danh sach phong (300px) + cot phai khung chat; khoang cach
     2 cot 16px; dien thoai <= 720px xep doc (CSS). Hop chat tab Chat
-    desktop co gian trong section height calc(100vh - 266px)
-    san 900px, hop san 320px khong bi ep (sua loi bo cuc
-    03/12/2026 thay san 560px + min-height: 0 cua MuseHub; dien
-    thoai 40vh/320px — SUA L1 21/11, da duoc chu nhan chot);
+    desktop co gian trong section cao tron vung con trong
+    calc(100dvh - 190px) san 600px, hop san 280px, o nhap dinh
+    day cung khung chat chung (bo sung 03/12/2026 thay san 900px
+    lam section tran man hinh; dien thoai 40vh/320px — SUA L1
+    21/11, da duoc chu nhan chot);
     quy tac goc 65vh chi con cho hop TINH trang chi tiet viec
     (ngoai .center-chat-section), 1 co, khong nut phong to/thu nho.
     Vien "N tin moi" + nut "Ve cuoi" nam tren hop
@@ -3304,7 +3309,7 @@ PRUNE_TRIGGER_LABELS = {
 def ui_settings_page_html(prefs, csrf_token, center_config=None,
                           prune_state=None, file_used_bytes=None,
                           alert_settings=None, theme="light",
-                          appearance=None):
+                          appearance=None, bg_custom=False):
     """Trang Cài đặt chung (TT15, v0.5.0): KHÔNG phải tab — mở bằng
     link từ trang chính. 7 nhóm theo đúng thứ tự: Dọn dẹp, File, Việc
     quá hạn, Cảnh báo, Giao diện, Đồng bộ, Link chung (nhóm 7,
@@ -3317,8 +3322,11 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     (None -> 80%). Nhóm Cảnh báo (đợt 2, T3g) + Đồng bộ (chỉ hiển
     thị) đã làm thật — không còn khung "đợt 2".
     ``theme``: "light"/"dark"/"system" đang dùng. ``appearance``:
-    dict 7 khóa giao diện đã lưu (None/thiếu/lạ -> mặc định từng
-    khóa) để đánh dấu sẵn mục Cài đặt giao diện đầy đủ ở GĐ4."""
+    dict các khóa giao diện đã lưu (None/thiếu/lạ -> mặc định từng
+    khóa) để đánh dấu sẵn mục Cài đặt giao diện đầy đủ ở GĐ4.
+    ``bg_custom``: True khi đã có ảnh nền tự chọn trên đĩa (bổ
+    sung 03/12/2026) — khi đó mới hiện lựa chọn nền "Ảnh tự chọn"
+    và nút gỡ ảnh; form tải ảnh luôn hiện."""
     from pc.center.center_store import (
         MAX_FILE_BYTES,
         MAX_FILE_STORE_BYTES,
@@ -3346,6 +3354,8 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             value = appearance.get(key)
             if value in UI_APPEARANCE_VALUES[key]:
                 appearance_values[key] = value
+    if appearance_values.get("bg") == "custom" and not bg_custom:
+        appearance_values["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
     if theme not in ("light", "dark", "system"):
         theme = "light"
 
@@ -3529,11 +3539,13 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     )
 
     # -- Nhóm 5: Giao diện + Cài đặt giao diện đầy đủ (GĐ4) ----------
-    # Một form POST thường gửi theme + đủ 6 khóa giao diện của GĐ1;
+    # Một form POST thường gửi theme + các khóa giao diện (6 khóa
+    # GĐ1 + lớp phủ/phông chữ/độ đậm/giãn dòng bổ sung 03/12/2026);
     # máy chủ kiểm tra toàn bộ trước khi ghi, giá trị lạ bị từ chối
-    # toàn bộ. Trường ``next`` giữ đúng trang và neo nhóm Giao diện
-    # sau khi lưu. Nút Sáng/Tối trên thanh trên vẫn dùng action
-    # set-theme riêng như trước.
+    # toàn bộ. Form multipart riêng tải ảnh nền tự chọn, nút gỡ
+    # ảnh hiện khi đã có ảnh. Trường ``next`` giữ đúng trang và
+    # neo nhóm Giao diện sau khi lưu. Nút Sáng/Tối trên thanh trên
+    # vẫn dùng action set-theme riêng như trước.
     def _appearance_option(name, value, label, sample_html="",
                            note=""):
         checked = " checked" if appearance_values.get(name) == value \
@@ -3602,6 +3614,53 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             "bg", "tim-khoi", "Tím khói",
             _swatch("bg-thumb", "tim-khoi")),
     ))
+    if bg_custom:
+        bg_options += _appearance_option(
+            "bg", "custom", "Ảnh tự chọn",
+            _swatch("bg-thumb", "custom"))
+    bg_overlay_options = "".join((
+        _appearance_option("bg-overlay", "0", "0%"),
+        _appearance_option("bg-overlay", "25", "25%"),
+        _appearance_option("bg-overlay", "50", "50%", "", "Mặc định"),
+        _appearance_option("bg-overlay", "75", "75%"),
+    ))
+
+    def _ff_sample(value):
+        return ('<span class="appearance-ff-sample '
+                'appearance-ff-sample--%s" aria-hidden="true">Aa</span>'
+                % esc(value))
+
+    font_family_options = "".join((
+        _appearance_option(
+            "font-family", "mac-dinh", "Mặc định",
+            _ff_sample("mac-dinh"), "Mặc định"),
+        _appearance_option(
+            "font-family", "he-thong", "Hệ thống",
+            _ff_sample("he-thong")),
+        _appearance_option(
+            "font-family", "serif", "Serif (có chân)",
+            _ff_sample("serif")),
+        _appearance_option(
+            "font-family", "mono", "Mono (đều nét)",
+            _ff_sample("mono")),
+        _appearance_option(
+            "font-family", "rounded", "Bo tròn",
+            _ff_sample("rounded")),
+    ))
+    font_weight_options = "".join((
+        _appearance_option("font-weight", "thuong", "Thường", "",
+                           "Mặc định"),
+        _appearance_option(
+            "font-weight", "dam", "Đậm",
+            '<span class="appearance-fw-sample '
+            'appearance-fw-sample--dam" aria-hidden="true">Aa</span>'),
+    ))
+    line_height_options = "".join((
+        _appearance_option("line-height", "gon", "Gọn"),
+        _appearance_option("line-height", "vua", "Vừa", "",
+                           "Mặc định"),
+        _appearance_option("line-height", "thoang", "Thoáng"),
+    ))
     font_options = "".join((
         _appearance_option(
             "font-size", "nho", "Nhỏ",
@@ -3642,6 +3701,22 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         _appearance_option(
             "glass", "nhe", "Nhẹ", _swatch("glass-sample", "nhe")),
     ))
+    bg_custom_remove_form = ""
+    if bg_custom:
+        bg_custom_remove_form = (
+            '<form class="bg-custom-form" method="post" '
+            'action="/api/ui-prefs">'
+            '<input type="hidden" name="csrf_token" value="%s">'
+            '<input type="hidden" name="action" '
+            'value="remove-bg-custom">'
+            '<input type="hidden" name="next" '
+            'value="/settings#nhom-giao-dien">'
+            '<div class="actions"><button type="submit">'
+            "Gỡ ảnh nền tự chọn</button></div>"
+            '<p class="hint">Xóa ảnh đã tải và đưa nền về Không '
+            "ảnh.</p>"
+            "</form>"
+        ) % esc(csrf_token)
     appearance_form = (
         '<form class="appearance-form" method="post" '
         'action="/api/ui-prefs">'
@@ -3656,7 +3731,20 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Nền</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Lớp phủ nền '
+        "ảnh tự chọn</legend>"
+        '<div class="appearance-options">%s</div>'
+        '<p class="hint">Chỉ áp cho nền Ảnh tự chọn; mức cao thì '
+        "ảnh mờ hơn, chữ dễ đọc hơn.</p></fieldset>"
         '<fieldset class="appearance-group"><legend>Cỡ chữ</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Phông chữ</legend>'
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Độ đậm chữ'
+        "</legend>"
+        '<div class="appearance-options">%s</div></fieldset>'
+        '<fieldset class="appearance-group"><legend>Giãn dòng'
+        "</legend>"
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Độ gọn</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
@@ -3667,6 +3755,23 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="actions"><button class="primary-action" '
         'type="submit">Lưu giao diện</button></div>'
         "</form>"
+        '<form class="bg-custom-form" method="post" '
+        'action="/api/ui-prefs" enctype="multipart/form-data">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<input type="hidden" name="action" '
+        'value="upload-bg-custom">'
+        '<input type="hidden" name="next" '
+        'value="/settings#nhom-giao-dien">'
+        '<label for="bg-custom-file">Ảnh nền tự chọn (PNG, JPG '
+        "hoặc WebP, tối đa 5 MB)</label>"
+        '<input type="file" id="bg-custom-file" name="bg_file" '
+        'accept="image/png,image/jpeg,image/webp">'
+        '<div class="actions"><button type="submit">'
+        "Tải ảnh nền lên</button></div>"
+        '<p class="hint">Ảnh được lưu phía máy chủ và dùng ngay '
+        "làm nền; tải ảnh mới sẽ thay ảnh cũ.</p>"
+        "</form>"
+        "%s"
         '<form class="appearance-reset-form" method="post" '
         'action="/api/ui-prefs">'
         '<input type="hidden" name="csrf_token" value="%s">'
@@ -3676,13 +3781,16 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         'value="/settings#nhom-giao-dien">'
         '<div class="actions"><button type="submit">'
         "Về mặc định giao diện</button></div>"
-        '<p class="hint">Đặt lại màu nhấn, nền, cỡ chữ, độ gọn, bo '
-        "góc và mức kính; giữ chế độ sáng/tối/tự động và trạng thái "
-        "thanh bên.</p>"
+        '<p class="hint">Đặt lại màu nhấn, nền, lớp phủ, cỡ chữ, '
+        "phông chữ, độ đậm, giãn dòng, độ gọn, bo góc và mức kính; "
+        "giữ chế độ sáng/tối/tự động, trạng thái thanh bên và ảnh "
+        "nền tự chọn đã tải.</p>"
         "</form>"
     ) % (esc(csrf_token), theme_options, accent_options, bg_options,
-         font_options, density_options, radius_options, glass_options,
-         esc(csrf_token))
+         bg_overlay_options, font_options, font_family_options,
+         font_weight_options, line_height_options, density_options,
+         radius_options, glass_options, esc(csrf_token),
+         bg_custom_remove_form, esc(csrf_token))
     rows = ""
     for key, name in UI_NODE_NAMES:
         default_open = "Đóng" if key in UI_PREF_DEFAULT_COLLAPSED else "Mở"
