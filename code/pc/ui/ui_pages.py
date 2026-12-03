@@ -262,19 +262,83 @@ def simple_page_html(title, body_html, csrf_token=None):
     return layout(title, body_html, csrf_token=csrf_token)
 
 
+def _chip_html(level, text):
+    """Chip trạng thái kèm chấm trang trí (GĐ2 giao diện toàn bộ,
+    03/12/2026): chấm chỉ bổ trợ, chữ vẫn là tín hiệu chính nên
+    không truyền ý chỉ bằng màu."""
+    return ('<span class="chip %s"><span class="chip-dot" '
+            'aria-hidden="true"></span>%s</span>'
+            % (esc(level), esc(text)))
+
+
 def _status_chip(summary):
     """Chip trạng thái chính của thẻ bot."""
     if summary["paused"]:
-        return '<span class="chip yellow">TẠM DỪNG</span>'
+        return _chip_html("yellow", "TẠM DỪNG")
     if not summary["enabled"]:
-        return '<span class="chip gray">ĐANG TẮT</span>'
+        return _chip_html("gray", "ĐANG TẮT")
     if summary["flag_401"] or summary.get("token_state") == "WAIT_TOKEN":
-        return '<span class="chip red">CHỜ TOKEN</span>'
+        return _chip_html("red", "CHỜ TOKEN")
     if summary["stale"] or summary.get("last_poll_ok") is False:
-        return '<span class="chip red">KHÔNG LẤY ĐƯỢC TIN</span>'
+        return _chip_html("red", "KHÔNG LẤY ĐƯỢC TIN")
     if summary["flag_429"]:
-        return '<span class="chip yellow">ĐANG CHỜ (429)</span>'
-    return '<span class="chip green">ĐANG NGHE</span>'
+        return _chip_html("yellow", "ĐANG CHỜ (429)")
+    return _chip_html("green", "ĐANG NGHE")
+
+
+def _initial(name):
+    """Chữ cái đầu cho avatar (GĐ2): ký tự chữ/số đầu tiên của tên,
+    viết hoa; tên trống/không có ký tự hợp lệ -> "?"."""
+    for char in str(name or ""):
+        if char.isalnum():
+            return char.upper()
+    return "?"
+
+
+def _bot_status_dot(summary):
+    """Chấm trạng thái trên avatar bot (GĐ2): ok/stale/dead/off theo
+    cùng tín hiệu với _status_chip (chỉ trang trí, chip chữ đi kèm
+    mới là tín hiệu chính)."""
+    if summary.get("paused"):
+        return "stale"
+    if not summary.get("enabled"):
+        return "off"
+    if (summary.get("flag_401")
+            or summary.get("token_state") == "WAIT_TOKEN"
+            or summary.get("stale")
+            or summary.get("last_poll_ok") is False):
+        return "dead"
+    if summary.get("flag_429"):
+        return "stale"
+    return "ok"
+
+
+def _avatar_html(name, platform=None, dot=None, small=False):
+    """Avatar tròn chữ cái (GĐ2): nền màu nền tảng cho bot (Zalo chữ
+    trắng 4,75:1; Telegram chữ tối 5,34:1 — đã đo), không nền tảng
+    thì nền phụ theo token nhấn. Avatar thuần trang trí (tên đầy đủ
+    luôn hiện ngay cạnh) nên aria-hidden."""
+    cls = "avatar avatar--small" if small else "avatar"
+    if platform in ("zalo", "telegram"):
+        cls += " avatar--" + platform
+    else:
+        cls += " avatar--plain"
+    dot_html = ""
+    if dot:
+        dot_html = ('<span class="avatar-dot avatar-dot--%s"></span>'
+                    % esc(dot))
+    return ('<span class="%s" aria-hidden="true">%s%s</span>'
+            % (cls, esc(_initial(name)), dot_html))
+
+
+def _level_key(level):
+    """Khóa mức độ cho viền thẻ cảnh báo (GĐ2): nhận cả khóa màu
+    (red/yellow) lẫn nhãn tiếng Việt của cảnh báo trung tâm."""
+    return {"red": "red", "nghiêm trọng": "red",
+            "yellow": "yellow", "cần xem": "yellow",
+            "blue": "blue", "thông tin": "blue",
+            "gray": "gray"}.get(str(level or "").strip().lower(),
+                                 "yellow")
 
 
 def _platform_label(platform):
@@ -540,21 +604,21 @@ def stats_strip_html(stats, platform=None):
     """Dải số tổng quan (V2 §1): số đếm cục bộ, KHÔNG phải thống kê
     token. ``platform`` tô viền trái ô số theo màu nền tảng."""
     boxes = [
-        ("Tin đến hôm nay", stats.get("today_in", 0)),
-        ("Tin đến 7 ngày", stats.get("week_in", 0)),
-        ("Trả lời đã gửi", stats.get("sent", 0)),
-        ("Đang tồn", stats.get("backlog", 0)),
-        ("Thư chết", stats.get("dead", 0)),
+        ("today", "Tin đến hôm nay", stats.get("today_in", 0)),
+        ("week", "Tin đến 7 ngày", stats.get("week_in", 0)),
+        ("sent", "Trả lời đã gửi", stats.get("sent", 0)),
+        ("backlog", "Đang tồn", stats.get("backlog", 0)),
+        ("dead", "Thư chết", stats.get("dead", 0)),
     ]
     cls = "stats"
     if platform in ("zalo", "telegram"):
         cls += " " + platform
     parts = []
-    for label, value in boxes:
+    for key, label, value in boxes:
         parts.append(
-            '<div class="stat"><div class="num">%s</div>'
+            '<div class="stat" data-stat="%s"><div class="num">%s</div>'
             '<div class="lab">%s</div></div>'
-            % (_fmt_num(value), esc(label)))
+            % (key, _fmt_num(value), esc(label)))
     return '<div class="%s">%s</div>' % (cls, "".join(parts))
 
 
@@ -605,15 +669,15 @@ def bot_card_html(summary, csrf_token, compact=False):
         if alert.get("key") == "sync":
             continue
         alerts += (
-            '<div><span class="chip %s">%s</span></div>'
-            % (esc(alert["level"]), esc(alert["text"]))
+            '<div class="card-alert">%s</div>'
+            % _chip_html(alert["level"], alert["text"])
         )
     quota_line = ""
     quota = summary.get("quota")
     if quota is not None:
         warn_chip = ""
         if quota.get("warn"):
-            warn_chip = ' <span class="chip yellow">Sắp hết</span>'
+            warn_chip = " " + _chip_html("yellow", "Sắp hết")
         quota_line = (
             '<div class="kv">Quota ước tính: %s / %s (%s%%)%s</div>'
             % (_fmt_num(quota.get("used", 0)), _fmt_num(quota.get("limit", 0)),
@@ -689,11 +753,13 @@ def bot_card_html(summary, csrf_token, compact=False):
         owner_name = summary.get("owner_display_name")
         if owner_name:
             account_line = (
-                '<div class="kv">Tài khoản: %s</div>' % esc(owner_name))
+                '<div class="kv account-line">%sTài khoản: %s</div>'
+                % (_avatar_html(owner_name, small=True), esc(owner_name)))
         else:
             account_line = (
-                '<div class="kv">Tài khoản: %s (chưa có trong danh sách '
-                "tài khoản)</div>" % esc(owner_id))
+                '<div class="kv account-line">%sTài khoản: %s (chưa có '
+                "trong danh sách tài khoản)</div>"
+                % (_avatar_html(owner_id, small=True), esc(owner_id)))
     else:
         account_line = '<div class="kv">Chưa gắn tài khoản</div>'
     # Huy hiệu "Đang chuyển": chip cộng thêm, không đổi màu thẻ (N27).
@@ -706,13 +772,15 @@ def bot_card_html(summary, csrf_token, compact=False):
             step_no = 0
         to_name = summary.get("transfer_to_display_name") or transfer.get(
             "to_account_id") or ""
-        status_html += (
-            ' <span class="chip yellow">Đang chuyển → %s (mốc %d trong '
-            "0–9)</span>"
-        ) % (esc(to_name), step_no)
+        status_html += " " + _chip_html(
+            "yellow", "Đang chuyển → %s (mốc %d trong 0–9)"
+            % (to_name, step_no))
     body = (
         '<div class="card" data-platform="%s">'
-        "<h3>%s %s %s</h3>"
+        '<div class="card-head">%s<div class="card-head-main">'
+        "<h3>%s</h3>"
+        '<div class="card-badges">%s %s</div>'
+        "</div></div>"
         '<div class="meta">%s</div>'
         "%s"
         '<div class="kv">Hôm nay: %s tin đến · %s chat được phép</div>'
@@ -730,8 +798,10 @@ def bot_card_html(summary, csrf_token, compact=False):
         "</div>%s%s</div>"
     ) % (
         esc(platform),
-        _platform_badge(platform),
+        _avatar_html(summary["display_name"], platform=platform,
+                     dot=_bot_status_dot(summary)),
         esc(summary["display_name"]),
+        _platform_badge(platform),
         status_html,
         esc("tạm dừng" if summary["paused"] else (
             "đang bật" if summary["enabled"] else "đang tắt")),
@@ -770,13 +840,15 @@ def _feed_row_html(item, names=None):
     if item["kind"] == "in" and item.get("age_label"):
         status += " · %s" % esc(item["age_label"])
     if item.get("attention"):
-        status += ' <span class="chip yellow">Cần chú ý</span>'
+        status += " " + _chip_html("yellow", "Cần chú ý")
     return (
-        '<div class="msg %s"><div class="head">%s · %s%s · %s %s</div>'
+        '<div class="msg feed-row %s">%s<div class="feed-main">'
+        '<div class="head">%s · %s%s · %s %s</div>'
         '<div class="body">%s</div>'
-        '<div class="status">%s</div></div>'
+        '<div class="status">%s</div></div></div>'
     ) % (
         "out" if item["kind"] == "out" else "",
+        _avatar_html(name, platform=platform or None, small=True),
         esc(when),
         esc(name),
         badge,
@@ -956,9 +1028,9 @@ def overview_fragment_html(summaries, feed, unseen_alerts, tailscale,
         badge=(len(feed) if prefs is None or not prefs.get("activity")
                else None))
     return (
-        "%s%s%s"
+        '<div class="gd2-page">%s%s%s'
         "%s"
-        "%s%s%s%s"
+        "%s%s%s%s</div>"
     ) % (
         _tailscale_line(tailscale, summaries),
         banner,
@@ -1018,7 +1090,7 @@ def platform_fragment_html(platform, summaries, feed, csrf_token, stats,
         badge=(len(feed) if prefs is None or not prefs.get("activity")
                else None))
     return (
-        "%s%s%s%s%s%s"
+        '<div class="gd2-page">%s%s%s%s%s%s</div>'
     ) % (
         all_actions,
         stats_node,
@@ -1147,7 +1219,8 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
             # Node đóng: lệnh đọc bị bỏ qua, events=[] là 0 giả.
             badge=(len(events) if prefs is None
                    or not prefs.get("event-history-30d") else None))
-        return "%s<h2>Cảnh báo</h2>%s%s" % (all_actions, bar, body)
+        return ('<div class="gd2-page">%s<h2>Cảnh báo</h2>%s%s</div>'
+                % (all_actions, bar, body))
     rows = ""
     for alert in open_alerts_list:
         rows += _open_alert_row_html(alert, csrf_token, filters)
@@ -1174,10 +1247,12 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
             else:
                 wait_text = "không rõ bao lâu"
             center_rows += (
-                '<div class="alert">Chat tắc: phòng '
+                '<div class="alert alert--center" data-level="%s">'
+                "Chat tắc: phòng "
                 '<a href="/?tab=chat&amp;room=%s">%s</a> — %d tin chờ '
                 "trả lời, tin cũ nhất chờ %s (mức %s)</div>"
-                % (esc(quote(item.get("room") or "")),
+                % (_level_key(item.get("level") or "cần xem"),
+                   esc(quote(item.get("room") or "")),
                    esc(item.get("label") or item.get("room") or ""),
                    item.get("waiting_count") or 0, esc(wait_text),
                    esc(item.get("level") or "cần xem")))
@@ -1187,7 +1262,8 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
         overdue_rows = ""
         for item in center_view_overdue:
             overdue_rows += (
-                '<div class="alert">Mã của tài khoản <strong>%s</strong> '
+                '<div class="alert alert--center" data-level="red">'
+                "Mã của tài khoản <strong>%s</strong> "
                 "(%s) đã xem lúc %s — quá 24 giờ chưa xoay (mức nghiêm "
                 "trọng). <a href=\"/center/accounts/%s/rotate-secret\">"
                 "Xoay mã mới ngay</a>.</div>"
@@ -1203,10 +1279,12 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
         stopped_rows = ""
         for item in center_discussion_stopped:
             stopped_rows += (
-                '<div class="alert">Vòng thảo luận đã dừng: phòng '
+                '<div class="alert alert--center" data-level="%s">'
+                "Vòng thảo luận đã dừng: phòng "
                 '<a href="/?tab=chat&amp;room=%s">%s</a> — %s '
                 "(đủ %d lượt, mức %s).</div>"
-                % (esc(quote(item.get("room") or "")),
+                % (_level_key(item.get("level") or "thông tin"),
+                   esc(quote(item.get("room") or "")),
                    esc(item.get("label") or item.get("room") or ""),
                    esc(item.get("names") or ""),
                    item.get("count") or 0,
@@ -1221,8 +1299,10 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
             when_text = (format_day_time_saigon(when)
                          if isinstance(when, int) else "không rõ lúc")
             cap_rows += (
-                '<div class="alert">%s (%s, mức %s).</div>'
-                % (esc(item.get("text") or ""),
+                '<div class="alert alert--center" data-level="%s">'
+                "%s (%s, mức %s).</div>"
+                % (_level_key(item.get("level") or "cần xem"),
+                   esc(item.get("text") or ""),
                    esc(when_text),
                    esc(item.get("level") or "cần xem")))
         center_body += (
@@ -1237,18 +1317,20 @@ def alerts_fragment_html(open_alerts_list, events, names, platforms,
             else:
                 wait_text = "không rõ bao lâu"
             slow_rows += (
-                '<div class="alert">Việc '
+                '<div class="alert alert--center" data-level="%s">'
+                "Việc "
                 '<a href="/center/tasks/%s">%s</a> — %s chưa báo '
                 "sau %s (mức %s).</div>"
-                % (esc(item.get("task_id") or ""),
+                % (_level_key(item.get("level") or "cần xem"),
+                   esc(item.get("task_id") or ""),
                    esc(item.get("title") or item.get("task_id") or ""),
                    esc(item.get("names") or ""),
                    esc(wait_text),
                    esc(item.get("level") or "cần xem")))
         center_body += (
             "<h2>Trung tâm — tài khoản chậm báo</h2>%s" % slow_rows)
-    return "%s<h2>Cảnh báo</h2>%s%s%s" % (
-        all_actions, bar, center_body, body)
+    return ('<div class="gd2-page">%s<h2>Cảnh báo</h2>%s%s%s</div>'
+            % (all_actions, bar, center_body, body))
 
 
 def _open_alert_row_html(alert, csrf_token, filters):
@@ -1281,12 +1363,12 @@ def _open_alert_row_html(alert, csrf_token, filters):
         esc(filters.get("need_owner", "")),
     )
     # Nhãn "cần chủ nhân" (đợt mẫu rẻ Hades): chỉ ở view Đang mở.
-    owner_chip = ('<span class="chip red">CẦN CHỦ NHÂN</span> '
+    owner_chip = (_chip_html("red", "CẦN CHỦ NHÂN") + " "
                   if alert_needs_owner(alert) else "")
     return (
-        '<div class="alert" data-platform="%s">'
-        '<span class="chip %s">%s</span> %s<strong>%s</strong>'
-        "<div>%s</div>"
+        '<div class="alert" data-platform="%s" data-level="%s">'
+        '<div class="alert-head">%s%s %s<strong>%s</strong></div>'
+        '<div class="alert-text">%s</div>'
         '<div class="meta">Từ %s · %s</div>'
         "%s"
         '<form class="inline" method="post" action="/alerts/ack">'
@@ -1296,8 +1378,10 @@ def _open_alert_row_html(alert, csrf_token, filters):
         "</form></div>"
     ) % (
         esc(alert["platform"]),
-        esc(alert["level"]),
-        esc(severity),
+        _level_key(alert["level"]),
+        _avatar_html(alert["display_name"],
+                     platform=alert["platform"], small=True),
+        _chip_html(alert["level"], severity),
         owner_chip,
         name,
         esc(alert["text"]),
@@ -1314,24 +1398,28 @@ def _alert_event_row_html(event, names, platforms):
     kind = event["kind"]
     if kind == "raised":
         level = event.get("level") or "yellow"
-        chip = '<span class="chip %s">%s</span>' % (
-            esc(level), esc(SEVERITY_LABELS.get(level, "Cảnh báo")))
+        chip = _chip_html(level, SEVERITY_LABELS.get(level, "Cảnh báo"))
         text = esc(event["text"])
     elif kind == "cleared":
-        chip = '<span class="chip blue">Thông tin</span>'
+        level = "blue"
+        chip = _chip_html("blue", "Thông tin")
         text = "Đã hết cảnh báo: %s" % esc(event["text"])
     else:  # acked
-        chip = '<span class="chip gray">Đã xác nhận</span>'
+        level = "gray"
+        chip = _chip_html("gray", "Đã xác nhận")
         text = "Đã xác nhận: %s" % esc(event["text"])
     name = names.get(event["bot_id"], event["bot_id"])
     platform = platforms.get(event["bot_id"], "?")
     when = format_day_time(event["ts"])
     return (
-        '<div class="alert" data-platform="%s">%s <strong>%s</strong>'
-        "<div>%s</div>"
+        '<div class="alert" data-platform="%s" data-level="%s">'
+        '<div class="alert-head">%s%s <strong>%s</strong></div>'
+        '<div class="alert-text">%s</div>'
         '<div class="meta">%s · %s</div></div>'
     ) % (
         esc(platform),
+        _level_key(level),
+        _avatar_html(name, platform=platform, small=True),
         chip,
         esc(name),
         text,
