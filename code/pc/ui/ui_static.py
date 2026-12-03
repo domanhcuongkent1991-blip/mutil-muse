@@ -216,29 +216,11 @@ html[data-bg][data-bg="hoa-anh-dao-2"] body::after,
 html[data-bg][data-bg="sa-mac"] body::after {
   background: var(--bg-overlay);
 }
-html[data-bg-overlay="0"] { --bg-overlay: rgba(242, 240, 235, 0); }
-html[data-bg-overlay="25"] { --bg-overlay: rgba(242, 240, 235, 0.25); }
-html[data-bg-overlay="75"] { --bg-overlay: rgba(242, 240, 235, 0.75); }
-html[data-theme="hades"][data-bg-overlay="0"] {
-  --bg-overlay: rgba(4, 6, 15, 0);
-}
-html[data-theme="hades"][data-bg-overlay="25"] {
-  --bg-overlay: rgba(4, 6, 15, 0.25);
-}
-html[data-theme="hades"][data-bg-overlay="75"] {
-  --bg-overlay: rgba(4, 6, 15, 0.75);
-}
-@media (prefers-color-scheme: dark) {
-  html[data-theme="system"][data-bg-overlay="0"] {
-    --bg-overlay: rgba(4, 6, 15, 0);
-  }
-  html[data-theme="system"][data-bg-overlay="25"] {
-    --bg-overlay: rgba(4, 6, 15, 0.25);
-  }
-  html[data-theme="system"][data-bg-overlay="75"] {
-    --bg-overlay: rgba(4, 6, 15, 0.75);
-  }
-}
+/* Do mo lop nen 0-100% (bo sung 22:47 03/12/2026): quy tac
+   html[data-bg-overlay="<phan tram>"] cho tung muc 0..100 o ca
+   3 ngu canh theme duoc sinh o cuoi chuoi APP_CSS (ham
+   _bg_overlay_css ben duoi) de thanh truot phan tram nao cung
+   co alpha tuong ung; mac dinh 50% van o token :root/hades. */
 /* Dinh dang chu (bo sung 03/12/2026): phong he thong dong goi
    san (khong tai phong ngoai — CSP font-src mac dinh 'self' tu
    default-src), do dam va gian dong qua token. */
@@ -903,13 +885,27 @@ textarea { min-height: 90px; font-family: inherit; }
    the rieng, chi con duong ke ngan). San vung tin 280px: nut
    Ve cuoi (25 + 44) va vien tin moi (81 + 44) van nam gon
    trong wrap. Hop dong DOM/JS giu nguyen: o nhap van ngoai
-   fragment, vien/nut neo theo wrap, nhap/polling khong doi. */
+   fragment, vien/nut neo theo wrap, nhap/polling khong doi.
+   (Sua 22:43 03/12/2026) Tab Chat an tieu de trang + tieu de
+   muc khoi dong chay, chrome con 124px, section cao
+   calc(100dvh - 124px) — xem ghi chu ngay trong khoi media. */
 @media (min-width: 721px) {
+  /* (Sua 03/12/2026 22:43 — tren khung chat con khoang trong
+     lon giua thanh tren va dong phong dang mo.) Tab Chat an
+     tieu de trang + tieu de muc khoi dong chay (van con trong
+     DOM cho trinh doc man hinh), khung chat len sat thanh tren
+     va cao them phan da giai phong: thanh tren 69 + khe 8 +
+     dem day trang 40 + du phong 7 = 124px. */
+  body.has-chat-tab > h1,
+  .center-chat-section > h2 {
+    position: absolute; width: 1px; height: 1px; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
   .center-chat-section {
     display: flex; flex-direction: column;
-    height: calc(100dvh - 190px); min-height: 600px;
+    height: calc(100dvh - 124px); min-height: 600px;
+    margin-top: 8px;
   }
-  .center-chat-section > h2 { margin: 4px 0 6px; font-size: 21px; }
   .center-chat-layout { flex: 1; min-height: 0; align-items: stretch; }
   .center-chat-rooms { overflow-y: auto; }
   .center-chat-main {
@@ -1521,6 +1517,23 @@ textarea { min-height: 90px; font-family: inherit; }
 .appearance-option-note {
   margin-left: auto; color: var(--gray); font-size: var(--fs-meta);
 }
+/* The chon nen gon (sua 03/12/2026 22:44 — the nen cao thua,
+   ten nen xep chu doc): luoi rieng cot rong hon de anh thu nho
+   + ten nam ngang mot dong, the thap 56px, ten chi ngat tai
+   khoang trang (khong cat giua chu). */
+.appearance-options--bg {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.gd4-settings-page .appearance-option--bg {
+  min-height: 56px; padding: 8px 10px;
+}
+.appearance-option--bg .appearance-option-main { flex: 1; }
+.appearance-option--bg .appearance-option-label {
+  overflow-wrap: normal; word-break: normal;
+}
+.appearance-option--bg .appearance-option-note {
+  flex: 0 0 auto; white-space: nowrap;
+}
 .appearance-swatch {
   width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%;
   border: 1px solid var(--border);
@@ -1548,7 +1561,7 @@ textarea { min-height: 90px; font-family: inherit; }
 }
 /* Anh thu nho bo 10 nen anh co san: lon hon mau gradient de nhan
    ra anh; anh lay tu route cung nguon nhu nen trang. */
-.appearance-bg-thumb--photo { width: 72px; height: 48px; }
+.appearance-bg-thumb--photo { width: 56px; height: 36px; }
 .appearance-bg-thumb--vu-tru { background-image: url("/static/bg/vu-tru"); }
 .appearance-bg-thumb--thien-nhien { background-image: url("/static/bg/thien-nhien"); }
 .appearance-bg-thumb--anime { background-image: url("/static/bg/anime"); }
@@ -1577,6 +1590,24 @@ textarea { min-height: 90px; font-family: inherit; }
     Arial, sans-serif;
 }
 .appearance-fw-sample--dam { font-weight: 700; }
+/* Thanh truot do mo lop nen (bo sung 22:47 03/12/2026): keo
+   chinh 0-100%, so phan tram hien ben phai (JS cap nhat khi keo,
+   tat JS van luu duoc qua form thuong). */
+.bg-overlay-slider {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.bg-overlay-slider label { font-weight: 700; }
+.bg-overlay-slider input[type="range"] {
+  flex: 1; min-width: 0; min-height: 44px;
+  accent-color: var(--accent);
+}
+.bg-overlay-slider output {
+  min-width: 56px; text-align: right; font-weight: 700;
+}
+.bg-overlay-scale {
+  display: flex; justify-content: space-between; gap: 8px;
+  color: var(--gray); font-size: var(--fs-meta);
+}
 /* Form tai/go anh nen tu chon (bo sung 03/12/2026). */
 .bg-custom-form { margin: 12px 0; }
 .bg-custom-form input[type="file"] { min-height: 44px; }
@@ -1609,6 +1640,7 @@ textarea { min-height: 90px; font-family: inherit; }
   .appearance-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .appearance-options--bg { grid-template-columns: 1fr; }
   .account-alert-form select,
   .account-rename-form input[type="text"] { flex-basis: 100%; }
   .account-card-head .chip { margin-right: 0; }
@@ -1643,24 +1675,42 @@ textarea { min-height: 90px; font-family: inherit; }
    chu mot dong, cot dai (ten file, vi tri luu) van xuong dong
    duoc. Mobile <=720px bang chuyen thanh the (min-width ve 0 o
    khoi mobile ben duoi) nen khong tran ngang 390px. */
-.files-table { width: 100%; min-width: 880px; border-collapse: collapse; }
+.files-table { width: 100%; min-width: 1424px; border-collapse: collapse; }
 .files-table th, .files-table td {
   padding: 10px 8px; text-align: left; vertical-align: top;
   border-bottom: 1px solid var(--border); min-width: 0;
   overflow-wrap: anywhere;
 }
-.files-table td:nth-child(3) {
+/* (Sua 03/12/2026 22:42 — nghiem thu trinh duyet that: cot Xoa
+   da dat nhung cot Nguoi gui con tach ten tai khoan thanh hai
+   dong, cot Vi tri luu tach cuoi duong dan.) Moi cot co be
+   rong toi thieu rieng; cot ngan giu mot dong, Vi tri luu chi
+   ngat tai dau gach (HTML chen <wbr> sau dau gach), Trang thai
+   chi ngat tai khoang trang. Tong be rong toi thieu cac cot =
+   1424px (be rong toi thieu cua bang) nen bang cuon ngang
+   trong khung thay vi ep cot o man hep. */
+.files-table .file-select { min-width: 48px; }
+.files-table .file-name { min-width: 220px; }
+.files-table .file-size {
   min-width: 110px; white-space: nowrap; overflow-wrap: normal;
 }
-.files-table td:nth-child(4) { min-width: 120px; }
-.files-table td:nth-child(5) {
-  min-width: 130px; white-space: nowrap; overflow-wrap: normal;
+.files-table .file-sender {
+  min-width: 200px; white-space: nowrap; overflow-wrap: normal;
+  word-break: keep-all;
 }
-.files-table td:nth-child(6) {
-  min-width: 90px; white-space: nowrap; overflow-wrap: normal;
+.files-table .file-date {
+  min-width: 140px; white-space: nowrap; overflow-wrap: normal;
 }
-.files-table td:nth-child(8) { min-width: 140px; }
-.files-table .file-store { min-width: 180px; }
+.files-table .file-room {
+  min-width: 170px; white-space: nowrap; overflow-wrap: normal;
+}
+.files-table .file-store {
+  min-width: 280px; overflow-wrap: normal; word-break: normal;
+}
+.files-table .file-state {
+  min-width: 160px; overflow-wrap: normal; word-break: normal;
+}
+.files-current-store { overflow-wrap: normal; word-break: normal; }
 .files-table .file-actions {
   min-width: 96px; white-space: nowrap; overflow-wrap: normal;
 }
@@ -1787,6 +1837,48 @@ ul.alerts { list-style: none; padding: 0; margin: 8px 0; }
 ul.alerts li { margin: 6px 0; }
 """
 
+
+def _bg_overlay_css():
+    """Sinh quy tac alpha cho do mo lop nen 0..100% (22:47 03/12/2026).
+
+    Thanh truot gui phan tram nguyen; moi muc co mot quy tac
+    ``--bg-overlay`` rieng cho theme sang, theme toi Hades va
+    theme tu dong (media prefers-color-scheme: dark) de trang
+    dung ngay ca khi tat JS. Mau lop phu giu nguyen mau nen
+    trang cua tung theme (sang 242,240,235; toi 4,6,15).
+    """
+    lines = []
+    for pct in range(101):
+        if pct == 0:
+            alpha = "0"
+        elif pct == 100:
+            alpha = "1"
+        else:
+            alpha = ("0.%02d" % pct).rstrip("0")
+        lines.append(
+            'html[data-bg-overlay="%d"] '
+            '{ --bg-overlay: rgba(242, 240, 235, %s); }'
+            % (pct, alpha))
+        lines.append(
+            'html[data-theme="hades"][data-bg-overlay="%d"] '
+            '{ --bg-overlay: rgba(4, 6, 15, %s); }' % (pct, alpha))
+    lines.append("@media (prefers-color-scheme: dark) {")
+    for pct in range(101):
+        if pct == 0:
+            alpha = "0"
+        elif pct == 100:
+            alpha = "1"
+        else:
+            alpha = ("0.%02d" % pct).rstrip("0")
+        lines.append(
+            '  html[data-theme="system"][data-bg-overlay="%d"] '
+            '{ --bg-overlay: rgba(4, 6, 15, %s); }' % (pct, alpha))
+    lines.append("}")
+    return "\n".join(lines)
+
+
+APP_CSS += "\n" + _bg_overlay_css() + "\n"
+
 APP_JS = """
 // Làm tươi fragment: polling, dừng khi tab ẩn, backoff khi mất kết nối,
 // bỏ qua lượt làm tươi khi người dùng đang gõ/chọn trong fragment.
@@ -1812,6 +1904,16 @@ APP_JS = """
         dot.style.background = dot.getAttribute("data-color");
       });
   }
+
+  // (22:47 03/12/2026) Thanh truot do mo lop nen: cap nhat so
+  // phan tram ngay khi keo; gia tri chi luu khi bam Luu giao
+  // dien (form POST thuong, tat JS van dung duoc).
+  document.addEventListener("input", function (event) {
+    var slider = event.target;
+    if (!slider || slider.id !== "bg-overlay") { return; }
+    var output = document.getElementById("bg-overlay-value");
+    if (output) { output.textContent = slider.value + "%"; }
+  });
 
   // (GD3 03/12/2026) Nut Sao chep ma bam trong the bao cao: lang
   // nghe tap trung o document nen bong bong chen qua polling van

@@ -132,8 +132,13 @@ class TestFilesPageGd5(unittest.TestCase):
                        "Ngày gửi", "Phòng", "Vị trí lưu",
                        "Trạng thái"):
             self.assertIn(column, html)
-        self.assertIn("Tùy chọn — /data/kho-rieng", html)
-        self.assertIn("Thư mục lưu hiện tại: /data/kho-rieng", html)
+        # Duong dan chen diem ngat sau dau gach (sua 22:42).
+        self.assertIn("Tùy chọn — /<wbr>data/<wbr>kho-rieng", html)
+        self.assertIn(
+            "Thư mục lưu hiện tại: /<wbr>data/<wbr>kho-rieng", html)
+        for cls in ("file-sender", "file-size", "file-date",
+                    "file-room", "file-store", "file-state"):
+            self.assertIn('class="%s"' % cls, html, cls)
         self.assertIn("Đang gắn việc đang mở", html)
         self.assertIn("Đã xóa", html)
 

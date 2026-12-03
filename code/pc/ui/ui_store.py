@@ -645,14 +645,16 @@ UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades",
 # đã có ảnh tải lên — handler kiểm tra), lớp phủ nền ảnh
 # ("bg-overlay") và định dạng chữ ("font-family"/"font-weight"/
 # "line-height" — phông hệ thống đóng gói sẵn, không tải phông
-# ngoài).
+# ngoài). (Bổ sung 22:47 03/12/2026) "bg-overlay" là phần trăm
+# nguyên 0–100 do thanh trượt gửi (mặc định "50"); các mức cũ
+# 0/25/50/75 vẫn hợp lệ nên dữ liệu đã lưu không cần đổi.
 UI_APPEARANCE_VALUES = {
     "accent": ("tim", "xanh-duong", "xanh-ngoc", "hong-dam"),
     "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi",
            "vu-tru", "thien-nhien", "anime", "thanh-pho-tuong-lai",
            "bien-dao", "nui-tuyet-1", "nui-tuyet-2",
            "hoa-anh-dao-1", "hoa-anh-dao-2", "sa-mac", "custom"),
-    "bg-overlay": ("0", "25", "50", "75"),
+    "bg-overlay": tuple(str(pct) for pct in range(101)),
     "font-size": ("nho", "vua", "lon"),
     "font-family": ("mac-dinh", "he-thong", "serif", "mono",
                     "rounded"),
