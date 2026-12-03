@@ -5,8 +5,9 @@ Phạm vi:
 1. Phông nền tự chọn bằng ảnh: tải ảnh multipart (PNG/JPG/WebP
    theo magic bytes, tối đa 5 MB, tên file cố định phía máy chủ),
    phục vụ qua /static/bg-custom cùng nguồn (CSP img-src 'self'
-   giữ nguyên), khóa bg="custom", độ mờ lớp nền bg-overlay
-   thanh trượt 0–100% (sửa 22:47 03/12/2026),
+   giữ nguyên), khóa bg="custom", độ nổi phông nền bg-overlay
+   thanh trượt 0–100% (sửa 22:47, chốt chiều 23:22 03/12/2026:
+   100% nền hiện hoàn toàn, 0% nền dịu nhất),
    nút gỡ ảnh đưa nền về mặc định, audit + CSRF + đăng nhập như
    các POST hiện có. Nền áp ở lớp nền trang toàn giao diện.
 2. Định dạng chữ: font-family (phông hệ thống đóng gói sẵn),
@@ -18,8 +19,9 @@ Phạm vi:
 4. Chat: khung cao trọn vùng còn trống, vùng tin cuộn bên trong,
    ô nhập dính đáy cùng khung (hợp đồng DOM/JS giữ nguyên);
    (sửa 22:43 03/12/2026) khung nâng sát thanh trên, cao thêm.
-5. (Sửa 22:47 03/12/2026) Thanh trượt độ mờ lớp nền 0–100% lưu
-   phía máy chủ, áp cho nền ảnh có sẵn và ảnh tự chọn.
+5. (Sửa 22:47, chốt chiều 23:22 03/12/2026) Thanh trượt độ nổi
+   phông nền 0–100% lưu phía máy chủ, áp cho nền ảnh có sẵn và
+   ảnh tự chọn; alpha lớp phủ = 100 − độ nổi.
 
 unittest, stdlib-only. Mật khẩu/token trong test là mẫu giả rõ
 ràng; ảnh test là byte giả đúng magic bytes (tầng lưu chỉ kiểm
@@ -585,7 +587,10 @@ class TestFontKeysHandler(BosungFixture):
             for value in values:
                 self.assertIn('name="%s" value="%s"' % (name, value),
                               html, (name, value))
-        # Thanh truot do mo lop nen thay 4 muc co dinh.
+        # Thanh truot do noi phong nen thay 4 muc co dinh.
+        self.assertIn("Độ nổi phông nền", html)
+        self.assertIn("100% (nền hiện rõ nhất)", html)
+        self.assertIn("0% (nền dịu nhất)", html)
         self.assertIn('<input type="range" id="bg-overlay" '
                       'name="bg-overlay" min="0" max="100" '
                       'step="1" value="50">', html)
@@ -618,10 +623,15 @@ class TestBosungCss(unittest.TestCase):
             self.assertIn(
                 'html[data-theme="system"][data-bg-overlay="%s"]'
                 % level, APP_CSS)
-        # Muc le 60% (anh mau chu nhan) co alpha dung 0.6.
-        _rgb, alpha = _rgba(_tokens(_block(
-            APP_CSS, 'html[data-bg-overlay="60"]'))["--bg-overlay"])
-        self.assertEqual(alpha, 0.6)
+        # Chieu do noi (chot 23:22): alpha phu = 100 - do noi.
+        # 60% noi -> alpha 0.4; 100% nen hien hoan toan -> 0;
+        # 0% nen diu nhat -> alpha 1.
+        for level, expected in (("60", 0.4), ("100", 0.0),
+                                ("0", 1.0), ("50", 0.5)):
+            _rgb, alpha = _rgba(_tokens(_block(
+                APP_CSS,
+                'html[data-bg-overlay="%s"]' % level))["--bg-overlay"])
+            self.assertEqual(alpha, expected, level)
         # Thanh truot + JS cap nhat so phan tram khi keo.
         slider = _block(APP_CSS, '.bg-overlay-slider input[type="range"]')
         self.assertIn("min-height: 44px", slider)
@@ -649,16 +659,17 @@ class TestBosungCss(unittest.TestCase):
         self.assertNotIn("https://", APP_CSS)
 
     def test_overlay_contrast_at_highest_level(self):
-        # Chu chinh tren lop phu muc cao nhat (75%) voi anh xau
-        # nhat (den o theme sang, trang o theme toi) phai >= 4,5:1.
-        # So do tu token that: sang 7,11:1, toi 7,79:1.
+        # Lop phu alpha 0.75 (do noi 25% theo chieu moi) voi anh
+        # xau nhat (den o theme sang, trang o theme toi): chu
+        # chinh tren lop phu phai >= 4,5:1. So do tu token that:
+        # sang 7,11:1, toi 7,79:1.
         root = _tokens(_block(APP_CSS, ":root"))
         hades = dict(root)
         hades.update(_tokens(_block(APP_CSS, 'html[data-theme="hades"]')))
         cases = (
-            ("sang", root, 'html[data-bg-overlay="75"]', (0, 0, 0)),
+            ("sang", root, 'html[data-bg-overlay="25"]', (0, 0, 0)),
             ("toi", hades,
-             'html[data-theme="hades"][data-bg-overlay="75"]',
+             'html[data-theme="hades"][data-bg-overlay="25"]',
              (255, 255, 255)),
         )
         for name, theme_tokens, selector, worst_image in cases:

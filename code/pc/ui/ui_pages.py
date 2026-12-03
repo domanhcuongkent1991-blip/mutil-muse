@@ -3676,19 +3676,25 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             "bg", "custom", "Ảnh tự chọn",
             _swatch("bg-thumb", "custom"),
             option_class=bg_option_class)
-    # Thanh truot do mo lop nen 0-100% (bo sung 22:47 03/12/2026):
-    # thay 4 muc co dinh 0/25/50/75; gia tri hien tai lay tu khoa
-    # da luu (mac dinh 50), JS cap nhat so phan tram khi keo.
+    # Thanh truot DO NOI phong nen 0-100% (bo sung 22:47, chu
+    # nhan chot chieu 23:22 03/12/2026): 100% phong nen hien
+    # hoan toan, cang thap nen cang diu; gia tri hien tai lay tu
+    # khoa da luu (mac dinh 50), JS cap nhat so phan tram khi keo.
     bg_overlay_value = appearance_values.get("bg-overlay", "50")
     bg_overlay_slider = (
         '<div class="bg-overlay-slider">'
-        '<label for="bg-overlay">Độ mờ lớp nền</label>'
+        '<label for="bg-overlay">Độ nổi phông nền</label>'
         '<input type="range" id="bg-overlay" name="bg-overlay" '
         'min="0" max="100" step="1" value="%s">'
         '<output id="bg-overlay-value" for="bg-overlay">%s%%</output>'
         "</div>"
-        '<div class="bg-overlay-scale"><span>0%%</span>'
-        "<span>50%% (mặc định)</span><span>100%%</span></div>"
+        '<div class="bg-overlay-scale"><span>0%% (nền dịu nhất)</span>'
+        "<span>50%% (mặc định)</span>"
+        "<span>100%% (nền hiện rõ nhất)</span></div>"
+        '<p class="hint">Kéo sang phải để phông nền nổi rõ hơn, '
+        "kéo sang trái để nền dịu đi. Áp dụng cho toàn giao diện "
+        "và vùng tin nhắn trong khung chat; bong bóng tin nhắn "
+        "vẫn đặc nên chữ luôn đọc rõ.</p>"
         % (esc(bg_overlay_value), esc(bg_overlay_value)))
 
     def _ff_sample(value):
@@ -3798,12 +3804,9 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<fieldset class="appearance-group"><legend>Nền</legend>'
         '<div class="appearance-options appearance-options--bg">'
         "%s</div></fieldset>"
-        '<fieldset class="appearance-group"><legend>Độ mờ lớp '
-        "nền</legend>"
+        '<fieldset class="appearance-group"><legend>Độ nổi '
+        "phông nền</legend>"
         "%s"
-        '<p class="hint">Kéo thanh trượt để chỉnh độ mờ lớp phủ '
-        "từ 0%% đến 100%%; áp cho 10 nền ảnh có sẵn và nền Ảnh tự "
-        "chọn. Mức cao thì ảnh mờ hơn, chữ dễ đọc hơn.</p>"
         "</fieldset>"
         '<fieldset class="appearance-group"><legend>Cỡ chữ</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
@@ -3850,8 +3853,9 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         'value="/settings#nhom-giao-dien">'
         '<div class="actions"><button type="submit">'
         "Về mặc định giao diện</button></div>"
-        '<p class="hint">Đặt lại màu nhấn, nền, lớp phủ, cỡ chữ, '
-        "phông chữ, độ đậm, giãn dòng, độ gọn, bo góc và mức kính; "
+        '<p class="hint">Đặt lại màu nhấn, nền, độ nổi phông nền, '
+        "cỡ chữ, phông chữ, độ đậm, giãn dòng, độ gọn, bo góc và "
+        "mức kính; "
         "giữ chế độ sáng/tối/tự động, trạng thái thanh bên và ảnh "
         "nền tự chọn đã tải.</p>"
         "</form>"

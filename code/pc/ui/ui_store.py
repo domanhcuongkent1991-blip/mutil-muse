@@ -642,12 +642,15 @@ UI_THEME_DATA_ATTRS = {"light": "light", "dark": "hades",
 # chối toàn bộ (400, không ghi gì); giá trị lạ/thiếu khi đọc -> mặc
 # định từng khóa, không crash, không ghi đè file hỏng.
 # (Bổ sung 03/12/2026) thêm nền ảnh tự chọn ("custom", chỉ nhận khi
-# đã có ảnh tải lên — handler kiểm tra), lớp phủ nền ảnh
-# ("bg-overlay") và định dạng chữ ("font-family"/"font-weight"/
+# đã có ảnh tải lên — handler kiểm tra), độ nổi phông nền
+# ("bg-overlay" — tên khóa giữ nguyên để không đổi dữ liệu đã
+# lưu) và định dạng chữ ("font-family"/"font-weight"/
 # "line-height" — phông hệ thống đóng gói sẵn, không tải phông
-# ngoài). (Bổ sung 22:47 03/12/2026) "bg-overlay" là phần trăm
-# nguyên 0–100 do thanh trượt gửi (mặc định "50"); các mức cũ
-# 0/25/50/75 vẫn hợp lệ nên dữ liệu đã lưu không cần đổi.
+# ngoài). (Bổ sung 22:47, chủ nhân chốt chiều 23:22 03/12/2026)
+# "bg-overlay" là phần trăm độ nổi nguyên 0–100 do thanh trượt
+# gửi (mặc định "50"): 100 = phông nền hiện hoàn toàn (alpha
+# lớp phủ 0), 0 = nền dịu nhất (alpha lớp phủ 1); mức 50 giữ
+# nguyên hiệu ứng như trước.
 UI_APPEARANCE_VALUES = {
     "accent": ("tim", "xanh-duong", "xanh-ngoc", "hong-dam"),
     "bg": ("none", "be-am", "xanh-suong", "dem-sau", "tim-khoi",
