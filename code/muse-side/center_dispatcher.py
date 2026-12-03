@@ -77,6 +77,7 @@ test được không cần hook thật::
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -999,6 +1000,113 @@ def _log_chat_cap_blocked(log_fn, account_id, chat_running,
               total_running, total_cap))
 
 
+def _blocked_digest(seqs):
+    clean = sorted(seq for seq in seqs
+                   if isinstance(seq, int) and not isinstance(seq, bool))
+    return hashlib.sha256(
+        ",".join(str(seq) for seq in clean).encode()).hexdigest()[:16]
+
+
+def _blocked_state_key(account_id, room, digest):
+    return "%s|%s|%s" % (account_id, room, digest)
+
+
+def _blocked_dedup_key(account_id, room, digest):
+    return "blocked|%s|%s|%s" % (account_id, room, digest)
+
+
+def _blocked_bucket(count, age_seconds):
+    if count >= 10:
+        bucket = 10
+    elif count >= 5:
+        bucket = 5
+    elif count >= 3:
+        bucket = 3
+    else:
+        bucket = 1
+    if age_seconds > 3600:
+        bucket = max(bucket, 3)
+    return bucket
+
+
+def _blocked_state(root):
+    state = _load_cap_state(root)
+    blocked = state.get("blocked")
+    return blocked if isinstance(blocked, dict) else {}
+
+
+def _save_blocked_state(root, blocked):
+    state = _load_cap_state(root)
+    state["blocked"] = blocked
+    _save_cap_state(root, state)
+
+
+def _rearm_blocked(root, account_id, room, digest):
+    blocked = _blocked_state(root)
+    key = _blocked_state_key(account_id, room, digest)
+    if key in blocked:
+        del blocked[key]
+        _save_blocked_state(root, blocked)
+    _clear_alert_dedup(root, "cap_stuck",
+                       _blocked_dedup_key(account_id, room, digest))
+    # Khóa dedup cũ theo phòng (trước bản sửa fingerprint) cũng
+    # phải được gỡ để đợt blocked mới không bị entry cũ chặn.
+    _clear_alert_dedup(root, "cap_stuck",
+                       "blocked|%s|%s" % (account_id, room))
+
+
+def _rearm_replied_blocked(root, account_id):
+    blocked = _blocked_state(root)
+    if not blocked:
+        return
+    chat_state = read_chat_state(root, account_id)
+    for key, entry in list(blocked.items()):
+        if not isinstance(entry, dict):
+            continue
+        room = entry.get("room")
+        digest = entry.get("digest")
+        seqs = entry.get("seqs")
+        if not isinstance(room, str) or not isinstance(digest, str) \
+                or not isinstance(seqs, list) or not seqs:
+            continue
+        clean = [seq for seq in seqs
+                 if isinstance(seq, int) and not isinstance(seq, bool)]
+        if not clean:
+            continue
+        if replied_up_to_seq(chat_state, room) >= max(clean) \
+                or set(clean).issubset(handled_seqs(chat_state, room)):
+            _rearm_blocked(root, account_id, room, digest)
+
+
+def _note_blocked(root, account_id, room, seqs, now):
+    clean = sorted(seq for seq in seqs
+                   if isinstance(seq, int) and not isinstance(seq, bool))
+    digest = _blocked_digest(clean)
+    blocked = _blocked_state(root)
+    key = _blocked_state_key(account_id, room, digest)
+    entry = blocked.get(key)
+    count = 1
+    first_seen = now
+    if isinstance(entry, dict):
+        old_count = entry.get("count")
+        if isinstance(old_count, int) and not isinstance(old_count, bool):
+            count = old_count + 1
+        old_first = entry.get("first_seen")
+        if isinstance(old_first, (int, float)) \
+                and not isinstance(old_first, bool):
+            first_seen = old_first
+    age = max(0.0, now - first_seen)
+    entry = {
+        "room": room, "digest": digest, "seqs": clean,
+        "count": count, "first_seen": first_seen, "last_seen": now,
+        "age_seconds": int(age),
+        "bucket": _blocked_bucket(count, age),
+    }
+    blocked[key] = entry
+    _save_blocked_state(root, blocked)
+    return entry
+
+
 def _alert_chat_rewake_no_ack(root, account_id, room, seqs, info,
                               attempts):
     seq_key = ",".join(str(seq) for seq in seqs)
@@ -1016,8 +1124,11 @@ def _alert_chat_rewake_no_ack(root, account_id, room, seqs, info,
 
 def _sweep_blocked_chats(root, account_id, now, log_fn):
     """Worker chat da ack nhung khong tien trien (brief bi chan):
-    gui bien nhan co dinh 1 lan, park seq kem ly do, canh bao 1 lan.
+    gui bien nhan co dinh 1 lan/tap seq, park seq kem ly do, ghi
+    alert theo bucket so lan blocked lien tiep cua cung tap seq.
+    Seq da tra loi xong thi re-arm trang thai blocked + dedup.
     Khong ghi moc da tra loi."""
+    _rearm_replied_blocked(root, account_id)
     sent = 0
     for info in center_claims.list_claims(root, account_id=account_id, now=now):
         task_id = info["task_id"]
@@ -1034,20 +1145,22 @@ def _sweep_blocked_chats(root, account_id, now, log_fn):
             continue
         room = task_id[len(center_claims.CHAT_CLAIM_PREFIX):].replace("-", ":", 1) \
             if task_id.startswith(center_claims.CHAT_CLAIM_PREFIX + "dm-") else "chung"
-        seqs = info.get("seqs") or []
+        seqs = sorted(seq for seq in (info.get("seqs") or [])
+                      if isinstance(seq, int)
+                      and not isinstance(seq, bool))
         if not seqs:
             continue
+        digest = _blocked_digest(seqs)
         state = read_chat_state(root, account_id)
-        if replied_up_to_seq(state, room) >= max(seqs):
+        if replied_up_to_seq(state, room) >= max(seqs) \
+                or set(seqs).issubset(handled_seqs(state, room)):
+            _rearm_blocked(root, account_id, room, digest)
             continue
         center_claims.mark_blocked(root, account_id, task_id,
                                    "brief_blocked_or_no_progress",
                                    wake_id=info.get("wake_id"), now=now)
         try:
             import center_outbox
-            import hashlib
-            digest = hashlib.sha256(
-                ",".join(str(x) for x in sorted(seqs)).encode()).hexdigest()[:16]
             center_outbox.enqueue_message(
                 root, account_id, "hoi", BLOCKED_RECEIPT_TEXT,
                 room=room,
@@ -1057,14 +1170,31 @@ def _sweep_blocked_chats(root, account_id, now, log_fn):
             pass
         _park_chat(root, account_id, room, seqs,
                    "started_blocked", now)
+        blocked = _note_blocked(root, account_id, room, seqs, now)
+        if blocked["count"] >= 3 or blocked["age_seconds"] > 3600:
+            alert_text = (
+                "Cảnh báo: phòng %s của tài khoản %s đã bị chặn %d "
+                "lần từ %s, lần cuối %s; đã gửi biên nhận và tạm "
+                "park để thử lại."
+                % (room, account_id, blocked["count"],
+                   epoch_to_iso(blocked["first_seen"]),
+                   epoch_to_iso(blocked["last_seen"])))
+        else:
+            alert_text = (
+                "Cảnh báo: lượt trả lời phòng %s của tài khoản %s "
+                "đã bắt đầu nhưng bị chặn; đã gửi biên nhận và "
+                "tạm park để thử lại." % (room, account_id))
         _fire_alert(root, account_id, "cap_stuck",
-                    "blocked|%s|%s" % (account_id, room),
-                    "Cảnh báo: lượt trả lời phòng %s của tài khoản %s "
-                    "đã bắt đầu nhưng bị chặn; đã gửi biên nhận và "
-                    "tạm park để thử lại." % (room, account_id),
-                    detail={"room": room, "seqs": list(seqs)},
-                    fingerprint="blocked|%s|%s|%s" % (
-                        account_id, room, info.get("wake_id")))
+                    _blocked_dedup_key(account_id, room, digest),
+                    alert_text,
+                    detail={"room": room, "seqs": list(seqs),
+                            "seq_digest": digest,
+                            "blocked_count": blocked["count"],
+                            "blocked_first_seen": blocked["first_seen"],
+                            "blocked_last_seen": blocked["last_seen"],
+                            "blocked_age_seconds": blocked["age_seconds"]},
+                    fingerprint="blocked|%s|%s|%s|b%d" % (
+                        account_id, room, digest, blocked["bucket"]))
         center_claims.release(root, account_id, task_id,
                              wake_id=info.get("wake_id"))
         log_fn("center_dispatcher account=%s phong=%s: started_blocked, "
@@ -1469,18 +1599,28 @@ def _cap_state_path(root):
 
 
 def _load_cap_state(root):
-    """{"cap_consec": int, "slow_first_seen": {"task|assignee": epoch}}.
-    File thiếu/hỏng -> trạng thái rỗng."""
+    """Trạng thái bền cho cap/slow/blocked trong cap_stuck_state.
+
+    File thiếu/hỏng -> trạng thái rỗng. Khóa lạ trong file cũ bị
+    bỏ; ``blocked`` giữ số lần blocked liên tiếp theo tập seq.
+    """
     data = read_json(_cap_state_path(root))
     if not isinstance(data, dict):
-        return {"cap_consec": 0, "slow_first_seen": {}}
+        return {"cap_consec": 0, "cap_first_seen": 0,
+                "slow_first_seen": {}, "blocked": {}}
     consec = data.get("cap_consec")
+    cap_first_seen = data.get("cap_first_seen")
     first_seen = data.get("slow_first_seen")
+    blocked = data.get("blocked")
     return {
         "cap_consec": consec if isinstance(consec, int)
         and not isinstance(consec, bool) else 0,
+        "cap_first_seen": cap_first_seen
+        if isinstance(cap_first_seen, (int, float))
+        and not isinstance(cap_first_seen, bool) else 0,
         "slow_first_seen": first_seen if isinstance(first_seen, dict)
         else {},
+        "blocked": blocked if isinstance(blocked, dict) else {},
     }
 
 
@@ -1492,6 +1632,8 @@ def _wait_bucket(wait_seconds):
     if wait_seconds is None:
         return 0
     if wait_seconds >= 7200:
+        return 4
+    if wait_seconds > 3600:
         return 3
     if wait_seconds >= 1800:
         return 2
@@ -1502,7 +1644,8 @@ def _wait_bucket(wait_seconds):
 
 def _fire_alert(root, account_id, alert_kind, dedup_key, text,
                 detail=None, fingerprint=None):
-    """Ghi alert qua đường cảnh báo chung (file + DM dedup 30 phút).
+    """Ghi alert qua đường cảnh báo chung (file luôn ghi; DM theo
+    mức center_alert_level + cooldown/bucket + trần 6 giờ).
     Lỗi đường cảnh báo không được làm hỏng chu kỳ dispatcher."""
     try:
         import center_outbox  # noqa: PLC0415 - tránh import vòng
@@ -1522,21 +1665,29 @@ def _clear_alert_dedup(root, alert_kind, dedup_key):
         pass
 
 
-def _note_cap_blocked(root, account_id):
+def _note_cap_blocked(root, account_id, now=None):
     """Tăng bộ đếm chu kỳ kẹt cap liên tiếp, trả về số mới."""
+    if now is None:
+        now = now_epoch()
     state = _load_cap_state(root)
     consec = int(state.get("cap_consec") or 0) + 1
     state["cap_consec"] = consec
+    if consec == 1 or not state.get("cap_first_seen"):
+        # File trang thai cu co the chi co cap_consec: uoc luong
+        # moc bat dau tu so chu ky da dem de khong reset dong ho
+        # cap_stuck >60 phut khi nang cap.
+        state["cap_first_seen"] = now - max(0, (consec - 1) * 18)
     _save_cap_state(root, state)
     return consec
 
 
 def _reset_cap_stuck(root, account_id):
     """Hết kẹt: bộ đếm về 0 + xóa entry dedup cap (re-arm) để đợt
-    kẹt mới sau đó lại báo."""
+    kẹt mới sau đó lại ghi file."""
     state = _load_cap_state(root)
-    if int(state.get("cap_consec") or 0):
+    if int(state.get("cap_consec") or 0) or state.get("cap_first_seen"):
         state["cap_consec"] = 0
+        state["cap_first_seen"] = 0
         _save_cap_state(root, state)
     _clear_alert_dedup(root, "cap_stuck", "cap_stuck|%s" % account_id)
 
@@ -1762,9 +1913,15 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
         )
         summary["cap_blocked"] = True
         # (Fix gộp 21/11, §4.2 mục 3) Cap kẹt ≥3 chu kỳ liên tiếp
-        # -> alert file + DM (dedup 30 phút/đợt).
-        consec = _note_cap_blocked(root, account_id)
+        # -> ghi alert file; DM do record_alert xét mức báo lỗi
+        # (serious chỉ DM khi kẹt >60 phút) + trần 6 giờ.
+        consec = _note_cap_blocked(root, account_id, now)
         summary["cap_consec"] = consec
+        cap_first_seen = _load_cap_state(root).get("cap_first_seen")
+        wait_seconds = int(now - cap_first_seen) \
+            if isinstance(cap_first_seen, (int, float)) \
+            and not isinstance(cap_first_seen, bool) \
+            and cap_first_seen else consec * 18
         if consec >= CAP_STUCK_ALERT_AFTER_CYCLES:
             if _fire_alert(
                     root, account_id, "cap_stuck",
@@ -1779,10 +1936,12 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
                     detail={"running": running, "cap": total_cap,
                             "task_running": task_running,
                             "chat_running": _chat_running,
-                            "consec_cycles": consec},
+                            "consec_cycles": consec,
+                            "wait_seconds": wait_seconds,
+                            "cap_first_seen": cap_first_seen},
                     fingerprint="cap|%s|t%d|c%d|b%d" % (
                         account_id, task_running, _chat_running,
-                        _wait_bucket(consec * 18))):
+                        _wait_bucket(wait_seconds))):
                 log_fn("center_dispatcher account=%s: cap ket %d chu "
                        "ky lien tiep, da ban alert"
                        % (account_id, consec))

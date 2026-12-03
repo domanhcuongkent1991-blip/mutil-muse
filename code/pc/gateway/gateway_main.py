@@ -942,6 +942,11 @@ def make_handler(ctx):
                 "hub_uptime_seconds": uptime,
                 "discussion_enabled": bool(record.get(
                     "center_discussion_enabled", True)),
+                # (03/12) Muc bao loi van hanh: read_accounts da
+                # chuan hoa ve serious/all/off (thieu/la ->
+                # serious); phia Muse doc khoa nay de quyet DM.
+                "alert_level": record.get(
+                    "center_alert_level", "serious"),
             }
             self._send_json(200, body)
             self._center_log(account_id, "health", 200)

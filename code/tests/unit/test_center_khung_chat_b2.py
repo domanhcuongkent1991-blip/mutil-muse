@@ -76,20 +76,25 @@ class TestB2Frame(unittest.TestCase):
 
 class TestB2ChatBoxHeight(unittest.TestCase):
     def test_chat_box_calc_height(self):
-        # Chi desktop (>=721px), chi trong .center-chat-section.
+        # (03/12/2026 — chu nhan duyet thiet ke MuseHub, THAY
+        # danh doi B2: section tron chieu cao kha dung
+        # calc(100vh - 266px), hop chat flex lay phan con lai,
+        # form o day section — khong con cuon trang moi toi
+        # form.) Chi desktop (>=721px), chi trong section.
         self.assertIn("@media (min-width: 721px)", APP_CSS)
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
+        section = _css_block(block, ".center-chat-section")
+        self.assertTrue(section, "thieu quy tac section chat")
+        self.assertIn("display: flex", section)
+        self.assertIn("height: calc(100vh - 266px", section)
         rule = _css_block(block,
                           ".center-chat-section .center-chat-box")
-        self.assertTrue(rule, "thieu quy tac hop chat B2")
-        self.assertIn("height: calc(100vh - 266px", rule)
-        self.assertIn("min-height: 400px", rule)
-        # B2 KHONG dung flex cho muc chat (khong quy tac flex nao
-        # tren section, ca trong khoi 721px lan toan bo CSS).
-        self.assertNotIn("display: flex", block)
-        self.assertIsNone(
-            re.search(r"\.center-chat-section\s*\{[^}]*"
-                      r"display\s*:\s*flex", APP_CSS))
+        self.assertTrue(rule, "thieu quy tac hop chat")
+        self.assertIn("flex: 1", rule)
+        self.assertIn("min-height: 240px", rule)
+        # Form nam trong flow o day section tren desktop.
+        form = _css_block(block, ".center-chat-form")
+        self.assertIn("position: static", form)
 
     def test_chat_box_65vh_only_outside_section(self):
         # 65vh chi con 1 cho: quy tac goc .center-chat-box — nay chi

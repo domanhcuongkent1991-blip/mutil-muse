@@ -107,6 +107,38 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
                 '<input type="hidden" name="csrf_token" value="%s">'
                 % esc(csrf_token)
             )
+        # Nut chuyen sang/toi tren topbar (03/12/2026 — chu nhan
+        # duyet thiet ke MuseHub + yeu cau cho chuyen UI sang/toi
+        # de thay): form POST thuong toi /api/ui-prefs
+        # action=set-theme (CSRF nhu moi doi trang thai), 2 nut
+        # "Sáng"/"Tối" ghi nhan trang thai hien tai bang class
+        # is-active + aria-pressed theo tham so theme; tang
+        # response (_apply_ui_theme) chuan hoa lai theo theme da
+        # luu vi layout mac dinh sang. Muc Giao dien trong Cai dat
+        # giu nguyen.
+        theme_toggle = ""
+        if csrf_token:
+            light_active = theme != "dark"
+            theme_toggle = (
+                '<form class="theme-toggle" method="post" '
+                'action="/api/ui-prefs" '
+                'aria-label="Chuyển giao diện sáng tối">'
+                "%s"
+                '<input type="hidden" name="action" value="set-theme">'
+                '<button class="theme-toggle-btn%s" '
+                'aria-pressed="%s" type="submit" name="theme" '
+                'value="light">Sáng</button>'
+                '<button class="theme-toggle-btn%s" '
+                'aria-pressed="%s" type="submit" name="theme" '
+                'value="dark">Tối</button>'
+                "</form>"
+            ) % (
+                csrf_input,
+                " is-active" if light_active else "",
+                "true" if light_active else "false",
+                "" if light_active else " is-active",
+                "false" if light_active else "true",
+            )
         topbar = (
             '<div class="topbar">'
             '<span class="fresh" id="data-freshness"></span>'
@@ -114,11 +146,12 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
             '<span class="chip yellow">Dữ liệu có thể đã cũ</span></span>'
             '<button type="button" id="stale-reload" class="small">'
             "Tải lại</button>"
+            "%s"
             '<form class="inline" method="post" action="/logout">'
             "%s"
             '<button class="small" type="submit">Đăng xuất</button>'
             "</form></div>"
-        ) % csrf_input
+        ) % (theme_toggle, csrf_input)
     body_attr = ""
     if body_class:
         body_attr = ' class="%s"' % esc(body_class)
@@ -2620,7 +2653,8 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
 
 def center_files_page_html(files, csrf_token, account_names,
                            query="", uploader="", page=1,
-                           per_page=50, notice=None):
+                           per_page=50, notice=None,
+                           current_store_dir=None):
     """(02/12) Trang kho file: liet ke moi nhat truoc, tim theo
     ten, loc nguoi gui, xoa tung file/hang loat co xac nhan."""
     query = query or ""
@@ -2669,17 +2703,24 @@ def center_files_page_html(files, csrf_token, account_names,
         if not item.get("deleted"):
             checkbox = ('<input type="checkbox" name="file_ids" '
                         'value="%s">' % esc(file_id))
+        store_dir = item.get("store_dir") or ""
+        if store_dir:
+            store_text = ("%s — %s" % (
+                "Mặc định" if item.get("store_is_default")
+                else "Tùy chọn", store_dir))
+        else:
+            store_text = "—"
         rows += (
             "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (checkbox, name_html,
                esc(human_file_size(item.get("file_size"))),
                esc(account_names.get(item.get("uploaded_by"),
                                      item.get("uploaded_by") or "")),
                esc(when_text), esc(item.get("room") or "—"),
-               esc(state), delete_cell))
+               esc(store_text), esc(state), delete_cell))
     if not rows:
-        rows = ('<tr><td colspan="8">Chưa có file nào khớp '
+        rows = ('<tr><td colspan="9">Chưa có file nào khớp '
                 "bộ lọc.</td></tr>")
     pager = ""
     if pages > 1:
@@ -2687,9 +2728,14 @@ def center_files_page_html(files, csrf_token, account_names,
     notice_html = ""
     if notice:
         notice_html = '<div class="notice">%s</div>' % esc(notice)
+    current_store_html = ""
+    if current_store_dir:
+        current_store_html = (
+            "<p>Thư mục lưu hiện tại: %s</p>"
+            % esc(current_store_dir))
     body = (
         '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
-        "<h1>Kho file</h1>%s"
+        "<h1>Kho file</h1>%s%s"
         '<form method="get" action="/center/files">'
         '<label for="files-q">Tìm theo tên file</label>'
         '<input type="text" id="files-q" name="q" value="%s">'
@@ -2701,7 +2747,8 @@ def center_files_page_html(files, csrf_token, account_names,
         '<input type="hidden" name="csrf_token" value="%s">'
         "<table><thead><tr><th></th><th>Tên file</th>"
         "<th>Dung lượng</th><th>Người gửi</th><th>Ngày gửi</th>"
-        "<th>Phòng</th><th>Trạng thái</th><th></th></tr></thead>"
+        "<th>Phòng</th><th>Vị trí lưu</th><th>Trạng thái</th>"
+        "<th></th></tr></thead>"
         "<tbody>%s</tbody></table>%s"
         '<label class="check-item"><input type="checkbox" '
         'name="confirm" value="1"> Tôi xác nhận xóa các file đã '
@@ -2709,8 +2756,8 @@ def center_files_page_html(files, csrf_token, account_names,
         "sẽ bị giữ lại)</label>"
         '<div class="actions"><button type="submit">'
         "Xóa các file đã chọn</button></div></form>"
-    ) % (notice_html, esc(query), uploader_options,
-         esc(csrf_token), rows, pager)
+    ) % (notice_html, current_store_html, esc(query),
+         uploader_options, esc(csrf_token), rows, pager)
     return layout("Kho file", body, csrf_token=csrf_token)
 
 
@@ -2858,8 +2905,10 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     else:
         usage = ""
     file_store_dir_value = ""
+    backup_dir_value = ""
     if isinstance(center_config, dict):
         file_store_dir_value = center_config.get("file_store_dir") or ""
+        backup_dir_value = center_config.get("backup_dir") or ""
     file_group = (
         '<h2 id="nhom-file">2. File</h2>'
         "<p>Tối đa %s/file · Kho tổng %s.</p>%s"
@@ -2879,9 +2928,22 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         "trước vẫn xem, tải và xóa được trong kho file.</p>"
         '<div class="actions"><button type="submit">Lưu thư mục '
         "lưu file</button></div></form>"
+        '<form method="post" action="/api/settings/center">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label for="backup-dir">Thư mục sao lưu (đường dẫn '
+        "tuyệt đối trên máy tính; để trống = thư mục mặc định "
+        "~/multibot/backups)</label>"
+        '<input type="text" id="backup-dir" '
+        'name="backup_dir" value="%s">'
+        "<p>Bản sao lưu hằng ngày ghi vào thư mục đã chọn, gồm cả "
+        "thư mục lưu file tùy chọn nếu nằm ngoài dữ liệu trung "
+        "tâm.</p>"
+        '<div class="actions"><button type="submit">Lưu thư mục '
+        "sao lưu</button></div></form>"
     ) % (esc(human_file_size(MAX_FILE_BYTES)),
          esc(human_file_size(MAX_FILE_STORE_BYTES)), usage,
-         esc(csrf_token), esc(file_store_dir_value))
+         esc(csrf_token), esc(file_store_dir_value),
+         esc(csrf_token), esc(backup_dir_value))
 
     # -- Nhóm 3: Việc quá hạn -------------------------------------------
     overdue_group = (
@@ -3970,6 +4032,37 @@ def _account_center_section_html(account_id, info, csrf_token):
         '<div class="hint">%s</div>'
         % (esc(account_id), esc(csrf_token), toggle_value,
            esc(toggle_label), esc(toggle_hint)))
+
+    # (03/12) Muc bao loi van hanh theo tai khoan.
+    alert_level = info.get("alert_level")
+    if alert_level not in ("serious", "all", "off"):
+        alert_level = "serious"
+    alert_labels = {
+        "serious": "Chỉ cảnh báo nghiêm trọng",
+        "all": "Mọi cảnh báo",
+        "off": "Tắt hẳn tin nhắn báo lỗi",
+    }
+    alert_options = "".join(
+        '<option value="%s"%s>%s</option>'
+        % (value, " selected" if value == alert_level else "",
+           esc(alert_labels[value]))
+        for value in ("serious", "all", "off"))
+    parts.append(
+        '<div class="meta">Báo lỗi vận hành: %s</div>'
+        '<div class="actions">'
+        '<form class="inline" method="post" action="/accounts/%s/'
+        'center/alert-level">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label for="alert-level-%s">Mức báo lỗi</label> '
+        '<select id="alert-level-%s" name="level">%s</select> '
+        '<button type="submit">Lưu mức báo lỗi</button></form></div>'
+        '<div class="hint">Chỉ cảnh báo nghiêm trọng: chỉ nhắn khi '
+        "lỗi mã, làn worker chết hoặc kẹt dài. Tắt hẳn: không nhắn "
+        "báo lỗi nữa, cảnh báo vẫn ghi ở tab Cảnh báo để tra "
+        "cứu.</div>"
+        % (esc(alert_labels[alert_level]), esc(account_id),
+           esc(csrf_token), esc(account_id), esc(account_id),
+           alert_options))
     if participating:
         parts.append(
             '<div class="actions">'

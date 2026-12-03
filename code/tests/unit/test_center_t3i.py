@@ -569,7 +569,8 @@ class TestReadLaw(T3iUiFixture):
         # đệm 8px 16px, chữ 14px, weight 500.
         self.assertIn("#421d24", APP_CSS)
         pill = APP_CSS.split(".center-new-pill", 1)[1].split("}", 1)[0]
-        self.assertIn("border-radius: 16px", pill)
+        # (03/12/2026 — bo goc 16px nay la token --radius-md.)
+        self.assertIn("border-radius: var(--radius-md)", pill)
         self.assertIn("padding: 8px 16px", pill)
         self.assertIn("font-size: 14px", pill)
         self.assertIn("font-weight: 500", pill)

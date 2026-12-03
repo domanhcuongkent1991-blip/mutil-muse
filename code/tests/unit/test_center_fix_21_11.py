@@ -283,12 +283,11 @@ class TestUt04CapStuckAlert(FixFixture):
         self.assertEqual(self._alert_lines()[0]["alert"], "cap_stuck")
         self.assertEqual(self._alert_lines()[0]["account_id"], ACCOUNT)
         self.assertNotIn("@", self._alert_lines()[0]["text"])
+        # (Sua 03/12) Mac dinh serious: cap ket ngan (<60 phut)
+        # chi ghi file alert, khong DM. DM cap chi khi ket >60
+        # phut (thiet ke tat bao loi da duyet 03/12).
         dms = self._alert_dms()
-        self.assertEqual(len(dms), 1)
-        self.assertEqual(dms[0]["kind"], "hoi")
-        self.assertEqual(dms[0]["room"], "dm:%s" % ACCOUNT)
-        self.assertIsNone(dms[0]["task_id"])
-        self.assertNotIn("@", dms[0]["body"])
+        self.assertEqual(len(dms), 0)
         # Hết kẹt: gỡ 2 claim, chu kỳ sau mở lại + re-arm dedup.
         center_claims.release(self.root, ACCOUNT, "t-abcdef000001")
         center_claims.release(self.root, ACCOUNT, "t-abcdef000002")
@@ -317,7 +316,9 @@ class TestUt04CapStuckAlert(FixFixture):
             summary, _ = self._run_cycle(now=base + (7 + step) * 18)
             self.assertTrue(summary["cap_blocked"])
         self.assertEqual(len(self._alert_lines()), 2)
-        self.assertEqual(len(self._alert_dms()), 2)
+        # (Sua 03/12) Dot ket thu hai van ngan: file alert them
+        # 1 dong, DM van 0 o muc serious.
+        self.assertEqual(len(self._alert_dms()), 0)
 
 
 class TestUt05AuthAlert(FixFixture):
