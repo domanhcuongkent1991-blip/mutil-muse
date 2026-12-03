@@ -717,8 +717,11 @@ class TestSuperhumanTokens(CenterFixture):
                    if "box-shadow" in line]
         self.assertTrue(any("0 4px 16px" in line for line in shadows))
         for line in shadows:
+            # "box-shadow: none" la tat bong (khung chat phang bo
+            # sung 03/12/2026), khong phai bong ngoai token.
             self.assertTrue("var(--shadow-soft)" in line
-                            or "0 4px 16px" in line, line)
+                            or "0 4px 16px" in line
+                            or "box-shadow: none" in line, line)
         # Viền 2px trung tính đã về 1px; chỉ còn 2px báo lỗi/cảnh báo.
         self.assertNotIn("2px solid var(--border)", APP_CSS)
         self.assertIn("2px solid var(--red)", APP_CSS)

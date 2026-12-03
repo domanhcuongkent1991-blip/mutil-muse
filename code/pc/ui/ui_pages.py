@@ -20,6 +20,7 @@ from urllib.parse import quote, urlencode
 from pc.ui.ui_store import (
     CHIP_NO_REPLY_SEEN,
     G3A_NOTICE,
+    PHOTO_BG_PRESETS,
     SEVERITY_LABELS,
     UI_APPEARANCE_DEFAULTS,
     UI_APPEARANCE_SETTING_KEYS,
@@ -3309,7 +3310,8 @@ PRUNE_TRIGGER_LABELS = {
 def ui_settings_page_html(prefs, csrf_token, center_config=None,
                           prune_state=None, file_used_bytes=None,
                           alert_settings=None, theme="light",
-                          appearance=None, bg_custom=False):
+                          appearance=None, bg_custom=False,
+                          photo_bgs=None):
     """Trang Cài đặt chung (TT15, v0.5.0): KHÔNG phải tab — mở bằng
     link từ trang chính. 7 nhóm theo đúng thứ tự: Dọn dẹp, File, Việc
     quá hạn, Cảnh báo, Giao diện, Đồng bộ, Link chung (nhóm 7,
@@ -3326,7 +3328,10 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     khóa) để đánh dấu sẵn mục Cài đặt giao diện đầy đủ ở GĐ4.
     ``bg_custom``: True khi đã có ảnh nền tự chọn trên đĩa (bổ
     sung 03/12/2026) — khi đó mới hiện lựa chọn nền "Ảnh tự chọn"
-    và nút gỡ ảnh; form tải ảnh luôn hiện."""
+    và nút gỡ ảnh; form tải ảnh luôn hiện. ``photo_bgs``: danh
+    sách mã nền ảnh có sẵn đang có file hợp lệ (None -> coi như đủ
+    cả 10, cho caller cũ/test render trực tiếp); ảnh thiếu file
+    hiện mờ kèm ghi chú và không chọn được."""
     from pc.center.center_store import (
         MAX_FILE_BYTES,
         MAX_FILE_STORE_BYTES,
@@ -3355,6 +3360,13 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             if value in UI_APPEARANCE_VALUES[key]:
                 appearance_values[key] = value
     if appearance_values.get("bg") == "custom" and not bg_custom:
+        appearance_values["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
+    photo_bg_available = (
+        set(PHOTO_BG_PRESETS) if photo_bgs is None
+        else {value for value in photo_bgs
+              if value in PHOTO_BG_PRESETS})
+    if appearance_values.get("bg") in PHOTO_BG_PRESETS \
+            and appearance_values["bg"] not in photo_bg_available:
         appearance_values["bg"] = UI_APPEARANCE_DEFAULTS["bg"]
     if theme not in ("light", "dark", "system"):
         theme = "light"
@@ -3547,18 +3559,19 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     # neo nhóm Giao diện sau khi lưu. Nút Sáng/Tối trên thanh trên
     # vẫn dùng action set-theme riêng như trước.
     def _appearance_option(name, value, label, sample_html="",
-                           note=""):
+                           note="", disabled=False):
         checked = " checked" if appearance_values.get(name) == value \
-            else ""
+            and not disabled else ""
         note_html = ('<span class="appearance-option-note">%s</span>'
                      % esc(note)) if note else ""
         return (
             '<label class="appearance-option">'
-            '<input type="radio" name="%s" value="%s"%s>'
+            '<input type="radio" name="%s" value="%s"%s%s>'
             '<span class="appearance-option-main">%s'
             '<span class="appearance-option-label">%s</span></span>'
             "%s</label>"
-            % (esc(name), esc(value), checked, sample_html,
+            % (esc(name), esc(value), checked,
+               " disabled" if disabled else "", sample_html,
                esc(label), note_html))
 
     def _theme_option(value, label, note=""):
@@ -3614,6 +3627,19 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             "bg", "tim-khoi", "Tím khói",
             _swatch("bg-thumb", "tim-khoi")),
     ))
+    # Bo 10 anh phong nen co san (03/12/2026): anh thu nho lay tu
+    # route cung nguon /static/bg/<ma> qua CSS (khong <img> inline,
+    # khong style inline); anh thieu file thi khoa lua chon.
+    for photo_id, (_photo_file, photo_label) in \
+            PHOTO_BG_PRESETS.items():
+        photo_available = photo_id in photo_bg_available
+        bg_options += _appearance_option(
+            "bg", photo_id, photo_label,
+            '<span class="appearance-bg-thumb '
+            'appearance-bg-thumb--photo appearance-bg-thumb--%s" '
+            'aria-hidden="true"></span>' % esc(photo_id),
+            "" if photo_available else "Chưa có file ảnh",
+            disabled=not photo_available)
     if bg_custom:
         bg_options += _appearance_option(
             "bg", "custom", "Ảnh tự chọn",
@@ -3732,10 +3758,10 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<fieldset class="appearance-group"><legend>Nền</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Lớp phủ nền '
-        "ảnh tự chọn</legend>"
+        "ảnh</legend>"
         '<div class="appearance-options">%s</div>'
-        '<p class="hint">Chỉ áp cho nền Ảnh tự chọn; mức cao thì '
-        "ảnh mờ hơn, chữ dễ đọc hơn.</p></fieldset>"
+        '<p class="hint">Áp cho 10 nền ảnh có sẵn và nền Ảnh tự '
+        "chọn; mức cao thì ảnh mờ hơn, chữ dễ đọc hơn.</p></fieldset>"
         '<fieldset class="appearance-group"><legend>Cỡ chữ</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Phông chữ</legend>'

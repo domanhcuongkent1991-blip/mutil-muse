@@ -177,6 +177,19 @@ html[data-bg="be-am"] body::before { background-image: url("/static/bg/be-am"); 
 html[data-bg="xanh-suong"] body::before { background-image: url("/static/bg/xanh-suong"); }
 html[data-bg="dem-sau"] body::before { background-image: url("/static/bg/dem-sau"); }
 html[data-bg="tim-khoi"] body::before { background-image: url("/static/bg/tim-khoi"); }
+/* Bo 10 anh phong nen co san (03/12/2026): anh cung nguon
+   /static/bg/<ma> (CSP img-src 'self' giu nguyen); lop phu theo
+   khoa bg-overlay nhu anh tu chon, be mat chua chu luon dac. */
+html[data-bg="vu-tru"] body::before { background-image: url("/static/bg/vu-tru"); }
+html[data-bg="thien-nhien"] body::before { background-image: url("/static/bg/thien-nhien"); }
+html[data-bg="anime"] body::before { background-image: url("/static/bg/anime"); }
+html[data-bg="thanh-pho-tuong-lai"] body::before { background-image: url("/static/bg/thanh-pho-tuong-lai"); }
+html[data-bg="bien-dao"] body::before { background-image: url("/static/bg/bien-dao"); }
+html[data-bg="nui-tuyet-1"] body::before { background-image: url("/static/bg/nui-tuyet-1"); }
+html[data-bg="nui-tuyet-2"] body::before { background-image: url("/static/bg/nui-tuyet-2"); }
+html[data-bg="hoa-anh-dao-1"] body::before { background-image: url("/static/bg/hoa-anh-dao-1"); }
+html[data-bg="hoa-anh-dao-2"] body::before { background-image: url("/static/bg/hoa-anh-dao-2"); }
+html[data-bg="sa-mac"] body::before { background-image: url("/static/bg/sa-mac"); }
 html[data-bg]:not([data-bg="none"]) body::after {
   content: ""; position: fixed; inset: 0; z-index: -1;
   background: var(--scrim);
@@ -190,7 +203,17 @@ html[data-bg]:not([data-bg="none"]) body::after {
 html[data-bg="custom"] body::before {
   background-image: url("/static/bg-custom");
 }
-html[data-bg][data-bg="custom"] body::after {
+html[data-bg][data-bg="custom"] body::after,
+html[data-bg][data-bg="vu-tru"] body::after,
+html[data-bg][data-bg="thien-nhien"] body::after,
+html[data-bg][data-bg="anime"] body::after,
+html[data-bg][data-bg="thanh-pho-tuong-lai"] body::after,
+html[data-bg][data-bg="bien-dao"] body::after,
+html[data-bg][data-bg="nui-tuyet-1"] body::after,
+html[data-bg][data-bg="nui-tuyet-2"] body::after,
+html[data-bg][data-bg="hoa-anh-dao-1"] body::after,
+html[data-bg][data-bg="hoa-anh-dao-2"] body::after,
+html[data-bg][data-bg="sa-mac"] body::after {
   background: var(--bg-overlay);
 }
 html[data-bg-overlay="0"] { --bg-overlay: rgba(242, 240, 235, 0); }
@@ -1523,6 +1546,19 @@ textarea { min-height: 90px; font-family: inherit; }
 .appearance-bg-thumb--custom {
   background-image: url("/static/bg-custom");
 }
+/* Anh thu nho bo 10 nen anh co san: lon hon mau gradient de nhan
+   ra anh; anh lay tu route cung nguon nhu nen trang. */
+.appearance-bg-thumb--photo { width: 72px; height: 48px; }
+.appearance-bg-thumb--vu-tru { background-image: url("/static/bg/vu-tru"); }
+.appearance-bg-thumb--thien-nhien { background-image: url("/static/bg/thien-nhien"); }
+.appearance-bg-thumb--anime { background-image: url("/static/bg/anime"); }
+.appearance-bg-thumb--thanh-pho-tuong-lai { background-image: url("/static/bg/thanh-pho-tuong-lai"); }
+.appearance-bg-thumb--bien-dao { background-image: url("/static/bg/bien-dao"); }
+.appearance-bg-thumb--nui-tuyet-1 { background-image: url("/static/bg/nui-tuyet-1"); }
+.appearance-bg-thumb--nui-tuyet-2 { background-image: url("/static/bg/nui-tuyet-2"); }
+.appearance-bg-thumb--hoa-anh-dao-1 { background-image: url("/static/bg/hoa-anh-dao-1"); }
+.appearance-bg-thumb--hoa-anh-dao-2 { background-image: url("/static/bg/hoa-anh-dao-2"); }
+.appearance-bg-thumb--sa-mac { background-image: url("/static/bg/sa-mac"); }
 /* Mau phong chu (bo sung 03/12/2026): chu "Aa" theo tung phong
    he thong de xem truoc, cung stack voi token --font-family. */
 .appearance-ff-sample { font-size: 18px; line-height: 1; }
