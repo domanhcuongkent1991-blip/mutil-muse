@@ -565,25 +565,61 @@ textarea { min-height: 90px; font-family: inherit; }
    hop chat co gian lay phan con lai, form nam o day section
    trong flow (khong can sticky tren desktop); cot phong cuon
    noi bo. O nhap van NGOAI fragment, vien/nut Ve cuoi van neo
-   theo wrap. Man thap: section toi thieu 560px, trang cuon
-   them mot doan ngan — chap nhan duoc, hop khong bi ep duoi
-   240px. Mobile <=720px giu nguyen hanh vi cu (hop 40vh +
-   form sticky bottom: 90px tranh thanh tab). */
+   theo wrap. Mobile <=720px giu nguyen hanh vi cu (hop 40vh +
+   form sticky bottom: 90px tranh thanh tab).
+   (Sua loi bo cuc 03/12/2026 — nghiem thu trinh duyet that
+   19:27-19:29: vung tin thu hep thanh dai mong cat chu, o
+   nhap khong dinh day, nut Ve cuoi de o loc nguoi gui.)
+   Nguyen nhan goc: section bi khoa cung height calc +
+   min-height 560px trong khi cac muc co dinh trong cot chat
+   (ten phong + dong dang tra loi, o loc nguoi gui, h2 + form
+   gui tin cao ~500px voi nhom checkbox xep doc) cong lai vuot
+   chieu cao section o man hinh thuong; chuoi min-height: 0 o
+   layout/main/wrap cho phep wrap — muc duy nhat co duoc —
+   bi ep xuong gan 0, hop tin thanh dai mong, nut Ve cuoi neo
+   bottom: 25px theo wrap mong nen tran len tren de o loc.
+   Cach sua: giu chieu cao xac dinh cua section (de hop tin
+   + cot phong cuon noi bo nhu thiet ke) nhung nang san
+   min-height tu 560px len 900px — du cho phan co dinh
+   (~545px sau rut gon) + hop 320px — va dat san
+   min-height 320px cho wrap + hop thay min-height: 0: khi
+   phan co dinh vuot san (banner canh bao, dong vong da
+   dung...), cot chat tran xuong duoi section (trang cuon
+   them) thay vi ep wrap, hop khong bao gio thanh dai mong
+   va nut Ve cuoi (25 + 44px) / vien tin moi (81 + 36px)
+   luon nam gon trong wrap, khong de o loc nam tren wrap.
+   Man cao: wrap co gian tron phan con lai, form o day
+   section. Form rut gon tren desktop (checkbox Gui cho xep
+   ngang, le/textarea gon hon) de giam phan co dinh, giu
+   nguyen truong + ghi chu + dich cham 44px. */
 @media (min-width: 721px) {
   .center-chat-section {
     display: flex; flex-direction: column;
-    height: calc(100vh - 266px); min-height: 560px;
+    height: calc(100vh - 266px); min-height: 900px;
   }
+  .center-chat-section > h2 { margin: 8px 0 4px; }
   .center-chat-layout { flex: 1; min-height: 0; align-items: stretch; }
   .center-chat-rooms { overflow-y: auto; }
   .center-chat-main {
     display: flex; flex-direction: column; min-height: 0;
   }
-  .center-chat-box-wrap { flex: 1; min-height: 0; display: flex; }
+  .center-chat-main > h2 { margin: 8px 0 4px; font-size: 19px; }
+  .center-sender-filter { margin: 4px 0; }
+  .center-sender-filter label { margin: 0; }
+  .center-sender-filter select { min-height: 44px; padding: 8px 12px; }
+  .center-chat-box-wrap { flex: 1; min-height: 320px; display: flex; }
   .center-chat-section .center-chat-box {
-    height: auto; flex: 1; min-height: 240px;
+    height: auto; flex: 1; min-height: 320px;
   }
-  .center-chat-form { position: static; }
+  .center-chat-form { position: static; padding: 4px 0 8px; }
+  .center-chat-form label,
+  .center-chat-form .field-label { margin: 6px 0 2px; }
+  .center-chat-form textarea { height: 64px; }
+  .center-chat-form .check-group {
+    flex-direction: row; flex-wrap: wrap; gap: 2px 16px;
+    margin-bottom: 4px;
+  }
+  .center-chat-form .hint { margin-top: 2px; }
 }
 /* Dong dan o cuoi tab Trung tam sang tab Chat (T3i). */
 .center-chat-lead { font-size: 16px; font-weight: 500; margin: 16px 0; }

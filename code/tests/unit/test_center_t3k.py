@@ -731,6 +731,50 @@ class TestThemeSwitch(T3kUiFixture):
         self.assertEqual(resp.status, 200, resp.body[:200])
         self.assertEqual(ui_store.load_ui_theme(self.root), "dark")
 
+    def test_topbar_theme_form_carries_next_with_tab(self):
+        # (Sua loi 03/12/2026) Form Sang/Toi tren topbar mang
+        # truong an next = URL hien tai (tang response gan) de
+        # doi theme quay lai dung tab dang mo; duong Referer
+        # khong dung duoc vi Referrer-Policy: no-referrer.
+        session_cookie, _csrf = self.login()
+        page = self.get("/", session_cookie,
+                        query={"tab": ["chat"]}).body.decode()
+        self.assertIn('name="next" value="/?tab=chat"', page)
+        page = self.get("/", session_cookie).body.decode()
+        self.assertIn('name="next" value="/"', page)
+
+    def test_set_theme_without_referer_keeps_tab(self):
+        # Trinh duyet that khong gui Referer (no-referrer):
+        # redirect phai giu nguyen query tab tu truong next.
+        session_cookie, csrf = self.login()
+        resp = self.post("/api/ui-prefs", session_cookie, csrf,
+                         {"action": "set-theme", "theme": "dark",
+                          "next": "/?tab=chat&room=chung"})
+        self.assertEqual(resp.status, 302)
+        self.assertEqual(resp.headers["Location"],
+                         "/?tab=chat&room=chung")
+        self.assertEqual(ui_store.load_ui_theme(self.root), "dark")
+
+    def test_set_theme_referer_fallback_keeps_query(self):
+        session_cookie, csrf = self.login()
+        resp = self.app.handle(self.request(
+            "POST", "/api/ui-prefs",
+            form={"csrf_token": csrf, "action": "set-theme",
+                  "theme": "dark"},
+            headers={"Cookie": session_cookie,
+                     "Host": "localhost:8787",
+                     "Referer": "http://localhost:8787/?tab=chat"}))
+        self.assertEqual(resp.status, 302)
+        self.assertEqual(resp.headers["Location"], "/?tab=chat")
+
+    def test_set_theme_rejects_open_redirect_next(self):
+        session_cookie, csrf = self.login()
+        resp = self.post("/api/ui-prefs", session_cookie, csrf,
+                         {"action": "set-theme", "theme": "dark",
+                          "next": "//evil.example/?tab=chat"})
+        self.assertEqual(resp.status, 302)
+        self.assertEqual(resp.headers["Location"], "/")
+
     def test_theme_change_writes_one_audit_line(self):
         # D-Q-V060-44: đổi theme ghi 1 dòng audit.
         session_cookie, csrf = self.login()
