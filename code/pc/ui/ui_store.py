@@ -465,7 +465,9 @@ def read_accounts(root):
     (xem ``CENTER_CHAT_COLORS_*`` + ``_default_chat_color`` — KHÔNG
     ghi đè màu đã đặt tay; màu lạ (không phải hex #rrggbb) thì về
     mặc định). Công tắc thảo luận ``center_discussion_enabled``
-    (bool, mặc định True; vắng/lạ -> True).
+    (bool, mặc định True; vắng/lạ -> True). Mức báo lỗi vận hành
+    ``center_alert_level`` chỉ nhận "serious"/"all"/"off"; vắng/lạ
+    -> "serious" và được giữ qua mọi lần đọc-sửa-ghi tài khoản.
     """
     data = read_json_file(Path(root) / "ui-config" / "accounts.json")
     accounts = {}
@@ -489,6 +491,9 @@ def read_accounts(root):
                 if account_id not in CENTER_CHAT_COLOR_FIXED:
                     extra_index += 1
             discussion = record.get("center_discussion_enabled", True)
+            alert_level = record.get("center_alert_level")
+            if alert_level not in ("serious", "all", "off"):
+                alert_level = "serious"
             accounts[account_id] = {
                 "display_name": name,
                 "notes": record.get("notes") if isinstance(
@@ -510,6 +515,7 @@ def read_accounts(root):
                 "center_discussion_enabled": (
                     discussion if isinstance(discussion, bool)
                     else True),
+                "center_alert_level": alert_level,
                 "chat_color": color,
             }
     return {"accounts": accounts}
@@ -747,6 +753,19 @@ def load_ui_prefs_full(root):
     return collapsed, theme
 
 
+def load_ui_prefs_settings(root):
+    """Đọc ui_prefs.json 1 lần cho trang Cài đặt chung (GĐ4).
+
+    Trả về ``(collapsed, theme, appearance)``: ``collapsed`` đủ 13
+    khóa node, ``theme`` là "light"/"dark"/"system", ``appearance``
+    đủ 7 khóa giao diện. Handler trang Cài đặt dùng hàm này thay vì
+    đọc file hai lần để vừa lấy trạng thái node vừa đánh dấu sẵn
+    mọi lựa chọn trong mục Cài đặt giao diện.
+    """
+    collapsed, theme, appearance, _extra = _load_ui_prefs_raw(root)
+    return collapsed, theme, appearance
+
+
 def load_ui_prefs(root):
     """Đọc ui_prefs.json -> {khóa: True nếu node ĐÓNG}. File thiếu
     hoặc hỏng -> mặc định 13 node (TT11), ghi log 1 dòng, không crash.
@@ -821,6 +840,39 @@ def set_ui_appearance(root, values):
         _write_ui_prefs_locked(root, collapsed, theme=theme, extra=extra,
                                appearance=new_appearance)
     return old_appearance, new_appearance
+
+
+def set_ui_appearance_settings(root, values, theme):
+    """Ghi một lần lưu của mục Cài đặt giao diện (GĐ4).
+
+    ``values`` phải đủ đúng 6 khóa trong
+    ``UI_APPEARANCE_SETTING_KEYS`` và ``theme`` phải thuộc
+    ``UI_THEME_VALUES``. Mọi khóa/giá trị được kiểm tra trước khi
+    lấy khóa ghi: một giá trị lạ hoặc một khóa thừa/thiếu làm hàm
+    ném ``ValueError`` và không ghi gì. Khi hợp lệ, theme + 6 khóa
+    giao diện được ghi trong cùng một lần ghi nguyên tử, giữ nguyên
+    trạng thái node, khóa ``sidebar`` và khóa lạ top-level.
+
+    Trả về ``(appearance_cũ, appearance_mới, theme_cũ, theme_mới)``
+    để handler ghi audit đúng từng khóa thật sự đổi.
+    """
+    if theme not in UI_THEME_VALUES:
+        raise ValueError("theme không hợp lệ")
+    if not isinstance(values, dict) \
+            or set(values) != set(UI_APPEARANCE_SETTING_KEYS):
+        raise ValueError("giao diện không hợp lệ")
+    for key in UI_APPEARANCE_SETTING_KEYS:
+        if values[key] not in UI_APPEARANCE_VALUES[key]:
+            raise ValueError("giao diện không hợp lệ")
+    with _ui_prefs_lock(root):
+        collapsed, old_theme, old_appearance, extra = \
+            _load_ui_prefs_raw(root)
+        new_appearance = dict(old_appearance)
+        new_appearance.update(values)
+        _write_ui_prefs_locked(
+            root, collapsed, theme=theme, extra=extra,
+            appearance=new_appearance)
+    return old_appearance, new_appearance, old_theme, theme
 
 
 def set_ui_sidebar(root, state):

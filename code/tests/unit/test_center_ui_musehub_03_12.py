@@ -130,9 +130,14 @@ class TestRadiusShadowTokens(unittest.TestCase):
         self.assertIn("--shadow-soft", hades)
 
     def test_no_hardcoded_radius_left_for_main_surfaces(self):
-        self.assertNotIn("border-radius: 16px", APP_CSS)
-        self.assertNotIn("border-radius: 12px", APP_CSS)
-        self.assertNotIn("border-radius: 999px", APP_CSS)
+        # Mẫu bo góc ở Cài đặt giao diện (GĐ4) cố ý giữ giá trị cố
+        # định từng nấc (6/16/28px) để xem trước nấc, không phải bề
+        # mặt chính — loại các rule mẫu trước khi kiểm.
+        css = re.sub(r"\.appearance-radius-sample[^{]*\{[^}]*\}", "",
+                     APP_CSS)
+        self.assertNotIn("border-radius: 16px", css)
+        self.assertNotIn("border-radius: 12px", css)
+        self.assertNotIn("border-radius: 999px", css)
 
     def test_card_uses_lg_radius_and_soft_shadow(self):
         rule = _css_block(APP_CSS, ".card")

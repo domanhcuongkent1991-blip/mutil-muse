@@ -3838,7 +3838,8 @@ class UiApp:
     def _handle_settings(self, request, session):
         if request.method != "GET":
             return self._method_not_allowed(session)
-        prefs, theme = ui_store.load_ui_prefs_full(self.root)
+        prefs, theme, appearance = ui_store.load_ui_prefs_settings(
+            self.root)
         config = center_store.load_center_config(self.root)
         prune_state = center_store.read_prune_state(self.root)
         alert_fraction = ui_store.load_alert_settings(self.root)
@@ -3852,7 +3853,8 @@ class UiApp:
                 prefs, session["csrf_token"],
                 center_config=config, prune_state=prune_state,
                 file_used_bytes=file_used,
-                alert_settings=alert_fraction, theme=theme)))
+                alert_settings=alert_fraction, theme=theme,
+                appearance=appearance)))
 
     # -- cài đặt chung (v0.5.0, T3f — SPEC TT19/TT20, DESIGN §11) ------
     _SETTING_LABELS = {
@@ -4296,10 +4298,13 @@ class UiApp:
             collapsed = ui_store.load_ui_prefs(self.root)
             return self._ui_prefs_response(is_json, next_url, collapsed)
         if action == "set-appearance":
-            # Cai dat giao dien (GD1 ha tang; trang day du o GD4):
-            # nhan du 6 khoa cai dat, kiem tra du truoc khi ghi —
-            # mot gia tri la/thieu -> tu choi toan bo (400, khong
-            # ghi gi). Audit 1 dong cho moi khoa that su doi.
+            # Cài đặt giao diện (GĐ4): form đầy đủ gửi theme + đủ 6
+            # khóa cài đặt trong một lần lưu. Kiểm tra toàn bộ trước
+            # khi ghi — một giá trị lạ/thiếu (kể cả theme lạ) thì từ
+            # chối toàn bộ (400, không ghi gì). Client cũ của GĐ1
+            # không gửi theme vẫn được giữ nguyên theme hiện tại.
+            # Audit 1 dòng cho mỗi khóa thật sự đổi; theme đổi dùng
+            # đúng action audit cũ "ui-prefs-theme".
             values = {}
             for key in ui_store.UI_APPEARANCE_SETTING_KEYS:
                 value = data.get(key) or ""
@@ -4307,8 +4312,20 @@ class UiApp:
                     return self._with_security(Response.text(
                         400, "giao diện không hợp lệ"))
                 values[key] = value
-            old_appearance, new_appearance = ui_store.set_ui_appearance(
-                self.root, values)
+            theme = data.get("theme") or ""
+            if theme:
+                if theme not in ui_store.UI_THEME_VALUES:
+                    return self._with_security(Response.text(
+                        400, "theme không hợp lệ"))
+                (old_appearance, new_appearance, old_theme,
+                 _new_theme) = ui_store.set_ui_appearance_settings(
+                     self.root, values, theme)
+                if old_theme != theme:
+                    self._audit(request.client_ip, "ui-prefs-theme",
+                                "center", old_theme, theme, "ok")
+            else:
+                old_appearance, new_appearance = \
+                    ui_store.set_ui_appearance(self.root, values)
             for key in ui_store.UI_APPEARANCE_SETTING_KEYS:
                 if old_appearance[key] != new_appearance[key]:
                     self._audit(request.client_ip,

@@ -288,8 +288,13 @@ class TestPreviewCssJs(unittest.TestCase):
         # Mobile <=720px: thu nho 120x90 (cung selector, lan 2).
         self.assertEqual(APP_CSS.count(".center-file-preview {"), 2)
         self.assertIn("width: 120px; height: 90px;", APP_CSS)
-        # Khong them bong do moi.
-        self.assertEqual(APP_CSS.count("box-shadow"), 1)
+        # (GD3 03/12/2026) Bong mem theo token --shadow-soft da
+        # duyet o GD1/GD2/GD3: moi dong box-shadow phai dung token
+        # (hoac bong thanh tab mobile cu), khong bong ghi cung moi.
+        for line in APP_CSS.splitlines():
+            if "box-shadow:" in line:
+                self.assertTrue("var(--shadow-soft)" in line
+                                or "0 4px 16px" in line, line)
         # NS-A1: khoi CSS cua anh <img> KHONG duoc dat background -
         # neu khong, nen duc che kin chu "Dang tai anh..." phia sau
         # va chu khong bao gio hien duoc luc tai.

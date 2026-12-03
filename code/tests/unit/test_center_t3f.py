@@ -478,7 +478,11 @@ class TestSettingsPage(SettingsUiFixture):
         session_cookie, _ = self.login()
         html = self.get("/settings", session_cookie).body.decode()
         self.assertIn("Cài đặt chung", html)
-        self.assertNotIn("Cài đặt giao diện", html)
+        # (GD4 03/12/2026) Trang vẫn tên "Cài đặt chung"; cụm
+        # "Cài đặt giao diện" nay là mục con đã duyệt trong nhóm 5,
+        # không còn là tên trang/liên kết cũ bị cấm ở T3f.
+        self.assertIn("<h1>Cài đặt chung</h1>", html)
+        self.assertIn("<h3>Cài đặt giao diện</h3>", html)
         headings = ["1. Dọn dẹp", "2. File", "3. Việc quá hạn",
                     "4. Cảnh báo", "5. Giao diện", "6. Đồng bộ"]
         positions = [html.index(h) for h in headings]

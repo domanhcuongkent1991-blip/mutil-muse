@@ -51,6 +51,10 @@ APP_CSS = """
   --sidebar-w: 264px;
   --glass-bg: rgba(255, 255, 255, 0.94); --glass-blur: 14px;
   --scrim: rgba(255, 255, 255, 0.6);
+  /* Mau mau cho o chon mau nhan o Cai dat giao dien (GD4): token
+     rieng de rule nen khong ghi cung hex ngoai khoi token. */
+  --swatch-xanh-duong: #1d4ed8; --swatch-xanh-ngoc: #115e59;
+  --swatch-hong-dam: #be185d;
 }
 /* Theme toi Hades (v0.6.0, T3k — phong cach C): chi ghi token DOI gia
    tri; token giu nguyen ca 2 theme khong ghi lai (frag-04 §1.1).
@@ -557,7 +561,8 @@ textarea { min-height: 90px; font-family: inherit; }
    xám; tối đa 85% chiều rộng, bo 16px (phong cách Superhuman). */
 .msg--owner, .msg--account { max-width: 85%; border-radius: var(--radius-md); }
 @media (min-width: 1000px) {
-  .msg--owner, .msg--account { max-width: 75%; }
+  /* (GD3 03/12/2026) Bong bong tin ngan toi da 62% desktop. */
+  .msg--owner, .msg--account { max-width: 62%; }
 }
 .msg--owner {
   margin-left: auto; background: var(--msg-owner-bg);
@@ -830,7 +835,8 @@ textarea { min-height: 90px; font-family: inherit; }
   transform: translateX(-50%); z-index: 2; pointer-events: auto;
   background: var(--wine); color: #fff; border: none; border-radius: var(--radius-md);
   padding: 8px 16px; font-size: 14px; font-weight: 500;
-  min-height: 36px; min-width: 0;
+  /* (GD3) Vung bam vien tin moi >= 44px. */
+  min-height: 44px; min-width: 0;
 }
 /* Nut "Ve cuoi" 44px x 44px (Q-V060-08): chi cuon, khong danh
    dau da doc. (SUA B3, 21/11) bottom 25px = 12px cu + 13px
@@ -1051,6 +1057,500 @@ textarea { min-height: 90px; font-family: inherit; }
     flex: 1 1 auto;
   }
 }
+/* --- GD3 giao dien toan bo (03/12/2026): trang Trung tam + chi
+   tiet viec + dien mao Chat theo he the MuseHub. Be mat chua chu
+   luon dac (var(--surface)/surface2 + nen bong bong dac); kinh
+   chi o thanh loc. Moi bo goc/dem/khoang cach/co chu qua token
+   GD1 (radius/density/fs) nen cai dat giao dien ap dung duoc.
+   Hop dong DOM/JS chat GĐ0 giu nguyen: chi doi lop trinh bay. --- */
+/* The suc khoe trung tam + the viec/tai khoan. */
+.gd3-page .center-health { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 700px) {
+  .gd3-page .center-health { grid-template-columns: repeat(4, 1fr); }
+}
+.gd3-page .center-health .stat {
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); border-top: 4px solid var(--accent);
+}
+.gd3-page .center-health .stat[data-stat="overdue"] {
+  border-top-color: var(--red);
+}
+.gd3-page .center-health .stat .num { font-size: 28px; font-weight: 700; }
+.gd3-page .center-health .stat .lab { font-size: var(--fs-meta); }
+.gd3-page .center-filters {
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 10px; box-shadow: var(--shadow-soft);
+}
+.gd3-page .center-filters select,
+.gd3-page .center-filters input[type="search"] { min-height: 44px; }
+.task-card {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+  border-left: 4px solid var(--accent);
+}
+.task-card--overdue { border-left: 8px solid var(--red); }
+.task-card-head {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  margin-bottom: 6px;
+}
+.task-title-link {
+  display: inline-flex; align-items: center; min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.task-card-meta {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin-top: 4px;
+}
+.task-avatars { display: inline-flex; flex: 0 0 auto; }
+.task-avatars .avatar { margin-left: -8px; border: 2px solid var(--surface2); }
+.task-avatars .avatar:first-child { margin-left: 0; }
+.account-card {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+}
+.account-card .avatar { margin-right: 6px; vertical-align: middle; }
+.gd3-page .center-chat-lead {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card);
+}
+.gd3-page .center-chat-lead a {
+  display: inline-flex; align-items: center; min-height: 44px;
+}
+/* Form tao viec + chi tiet viec dang the. */
+.gd3-form-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); margin: var(--gap-section) 0;
+}
+.gd3-form-card h2 { margin-top: 0; }
+.center-create-form .check-group,
+.gd3-task-detail .check-group {
+  flex-direction: row; flex-wrap: wrap; gap: 8px;
+}
+.center-create-form .check-item,
+.center-chat-form .check-item,
+.gd3-task-detail .check-item {
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  padding: 6px 14px; background: var(--surface);
+}
+.check-group input[type="radio"] { width: 22px; height: 22px; flex: none; }
+.task-head-card {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); margin: 8px 0;
+}
+.task-head-card h1 { margin-top: 0; overflow-wrap: anywhere; }
+.task-body-card {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+}
+.person-card {
+  display: flex; gap: 10px; align-items: center;
+  background: var(--surface2); border-radius: var(--radius-md);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+}
+.history-card {
+  background: var(--surface2); border-radius: var(--radius-md);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+}
+/* Avatar tai khoan trong chat: tron chu cai 36px theo mau tai
+   khoan (nen to qua data-color + JS, chu chon theo tuong phan). */
+.avatar--chat { width: 36px; height: 36px; font-size: 16px; }
+.avatar--ink-light { color: #fff; }
+.avatar--ink-dark { color: #0b1220; }
+.avatar.msg-color-dot { margin-right: 0; }
+.msg .msg-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.room-row .avatar { flex: 0 0 auto; }
+/* The bao cao cho tin dai: toi da 860px, be mat dac, chu co so
+   (mac dinh 18px)/1.55, khoi mono ma bam + nut Sao chep. */
+.msg--report {
+  max-width: 860px; margin-left: 0; margin-right: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-lg); padding: var(--pad-card);
+  box-shadow: var(--shadow-soft);
+}
+.msg--owner.msg--report { border-left-color: var(--purple); }
+.msg--report.msg--mention-owner { border-left-color: var(--purple); }
+.msg .msg-body--report {
+  font-size: var(--fs-base); line-height: 1.55; white-space: normal;
+}
+.report-p { margin: 0 0 12px; }
+.report-list { margin: 0 0 12px; padding-left: 24px; }
+.hash-block {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 8px 10px; margin: 0 0 12px;
+}
+.hash-value {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 14px; word-break: break-all; flex: 1; min-width: 0;
+}
+.hash-chip {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 14px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+.hash-inline {
+  display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;
+}
+.hash-copy { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 15px; }
+.hash-copy--small { padding: 6px 10px; font-size: 14px; }
+.report-actions { margin-top: 8px; }
+.report-read-btn { min-height: 44px; padding: 8px 16px; font-size: 15px; }
+/* Che do doc toan man hinh: lop phu dac, cot doc 720px (JS trong
+   APP_JS doi lop .msg--reading, khong JS inline). */
+.msg.msg--reading {
+  position: fixed; inset: 0; z-index: 60; max-width: none;
+  margin: 0; border-radius: 0; overflow-y: auto;
+  background: var(--surface); padding: 24px 16px;
+}
+.msg--reading .msg-head,
+.msg--reading .msg-task,
+.msg--reading .msg-body--report,
+.msg--reading .report-actions,
+.msg--reading .center-file-chip {
+  max-width: 720px; margin-left: auto; margin-right: auto;
+}
+/* Thanh nhap dang the + loc nguoi gui kinh (khung dieu huong). */
+.gd3-chat .center-chat-form {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: 12px;
+}
+.gd3-chat .center-sender-filter {
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 8px 10px; box-shadow: var(--shadow-soft);
+}
+.gd3-chat .center-sender-filter select { min-height: 44px; }
+@media (max-width: 720px) {
+  .msg--report { max-width: 100%; }
+  .gd3-page .center-filters select,
+  .gd3-page .center-filters input[type="search"] {
+    min-width: 0; flex: 1 1 140px;
+  }
+  .task-card-meta { align-items: flex-start; }
+  .hash-block { flex-direction: column; align-items: stretch; }
+  .hash-copy { align-self: flex-start; }
+  .gd3-chat .center-chat-form { padding: 10px; }
+  .msg.msg--reading { padding: 16px 12px; }
+}
+/* --- GD4 giao dien toan bo (03/12/2026): trang Tai khoan + Cai
+   dat chung theo he the MuseHub. Be mat chua chu luon dac
+   (surface/surface2); kinh chi o muc luc Cai dat (khung dieu
+   huong cua trang). Moi bo goc/dem/khoang cach/co chu qua token
+   GD1. Vung bam moi >= 44px; mobile 390px xep 1 cot, khong tran
+   ngang theo cau truc CSS. --- */
+.gd4-page { min-width: 0; }
+.account-back-link, .settings-back-link, .settings-inline-link {
+  display: inline-flex; align-items: center; min-height: 44px;
+}
+.gd4-accounts-page .account-cards { grid-template-columns: 1fr; }
+@media (min-width: 900px) {
+  .gd4-accounts-page .account-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.account-manage-card {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+  border-left: 4px solid var(--accent); min-width: 0;
+}
+.account-manage-card[data-center-state="not-participating"] {
+  border-left-color: var(--gray);
+}
+.account-card-head {
+  display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+}
+.gd4-accounts-page .account-card-head .avatar {
+  width: 52px; height: 52px; font-size: 22px;
+  border: 2px solid var(--surface2);
+}
+.account-card-title { flex: 1; min-width: 0; }
+.account-card-title h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.account-card-title .meta {
+  font-size: var(--fs-meta); overflow-wrap: anywhere;
+}
+.account-status-row {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  margin: 8px 0;
+}
+.account-subcard {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: var(--pad-card);
+  margin-top: 12px; min-width: 0;
+}
+.account-subcard h4 {
+  margin: 0 0 8px; font-size: 19px; font-weight: 500;
+}
+.account-subhead { font-weight: 700; margin-top: 12px; }
+.account-bot-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.account-bot-list li {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  min-width: 0;
+}
+.bot-link {
+  display: inline-flex; align-items: center; min-height: 44px;
+  padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-pill); background: var(--surface2);
+  overflow-wrap: anywhere; min-width: 0;
+}
+.account-alert-form, .account-rename-form {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.account-alert-form label { margin: 0; }
+.account-alert-form select {
+  width: auto; flex: 1 1 220px; min-width: 0; min-height: 44px;
+}
+.account-rename-form input[type="text"] {
+  flex: 1 1 180px; min-width: 0; min-height: 44px;
+}
+.account-delete-form { margin-top: 8px; }
+.gd4-accounts-page .account-manage-card .actions button,
+.gd4-accounts-page .account-manage-card .actions .btn {
+  min-height: 48px;
+}
+.gd4-settings-page .toc {
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 10px; box-shadow: var(--shadow-soft);
+}
+.gd4-settings-page .toc a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  padding: 8px 12px; margin: 2px; border: 1px solid var(--border);
+  border-radius: var(--radius-pill); background: var(--surface);
+  color: var(--text); text-decoration: none;
+}
+.settings-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); margin: var(--gap-section) 0;
+  min-width: 0;
+}
+.settings-card h2 { margin-top: 0; }
+.settings-card h3 {
+  margin: 20px 0 8px; font-size: 20px; font-weight: 500;
+}
+.gd4-settings-page input[type="number"] {
+  width: 100%; min-height: 44px; padding: 12px; font-size: 17px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+}
+.gd4-settings-page input[type="text"],
+.gd4-settings-page select { min-height: 44px; }
+.gd4-settings-page fieldset label {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 48px; margin: 6px 0;
+}
+.gd4-settings-page input[type="checkbox"],
+.gd4-settings-page input[type="radio"] {
+  width: 22px; height: 22px; flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.appearance-group {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: var(--pad-card);
+  margin: 12px 0; min-width: 0;
+}
+.appearance-group legend { font-weight: 700; padding: 0 6px; }
+.appearance-options {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.gd4-settings-page .appearance-option {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); cursor: pointer;
+  min-width: 0;
+}
+.appearance-option:has(> input:checked) {
+  background: var(--secondary-bg); border-color: var(--accent);
+  box-shadow: var(--shadow-soft);
+}
+.appearance-option:focus-within {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.appearance-option-main {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.appearance-option-label { overflow-wrap: anywhere; }
+.appearance-option-note {
+  margin-left: auto; color: var(--gray); font-size: var(--fs-meta);
+}
+.appearance-swatch {
+  width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%;
+  border: 1px solid var(--border);
+}
+.appearance-swatch--tim { background: var(--purple); }
+.appearance-swatch--xanh-duong { background: var(--swatch-xanh-duong); }
+.appearance-swatch--xanh-ngoc { background: var(--swatch-xanh-ngoc); }
+.appearance-swatch--hong-dam { background: var(--swatch-hong-dam); }
+.appearance-bg-thumb {
+  width: 36px; height: 28px; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface2); background-size: cover;
+  background-position: center;
+}
+.appearance-bg-thumb--be-am { background-image: url("/static/bg/be-am"); }
+.appearance-bg-thumb--xanh-suong {
+  background-image: url("/static/bg/xanh-suong");
+}
+.appearance-bg-thumb--dem-sau { background-image: url("/static/bg/dem-sau"); }
+.appearance-bg-thumb--tim-khoi {
+  background-image: url("/static/bg/tim-khoi");
+}
+.appearance-theme-sample {
+  width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%;
+  border: 1px solid var(--border); background: #fff;
+}
+.appearance-theme-sample--dark { background: #0b1220; }
+.appearance-theme-sample--system { background: var(--secondary-bg); }
+.appearance-font-sample { font-weight: 700; line-height: 1; }
+.appearance-font-sample--nho { font-size: 16px; }
+.appearance-font-sample--vua { font-size: 18px; }
+.appearance-font-sample--lon { font-size: 20px; }
+.appearance-radius-sample {
+  width: 28px; height: 28px; flex: 0 0 auto;
+  background: var(--secondary-bg); border: 1px solid var(--accent);
+}
+.appearance-radius-sample--vuong { border-radius: 6px; }
+.appearance-radius-sample--vua { border-radius: 16px; }
+.appearance-radius-sample--tron { border-radius: 28px; }
+.appearance-glass-sample {
+  width: 36px; height: 28px; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+}
+.appearance-glass-sample--dac { background: var(--surface); }
+.settings-table-wrap { overflow-x: auto; }
+.settings-table-wrap table { min-width: 480px; }
+@media (max-width: 720px) {
+  .appearance-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .account-alert-form select,
+  .account-rename-form input[type="text"] { flex-basis: 100%; }
+  .account-card-head .chip { margin-right: 0; }
+}
+/* --- GD5+GD6 giao dien toan bo (03/12/2026): Kho file, chi tiet
+   bot, dang nhap theo he the MuseHub. Be mat chua chu luon dac
+   (surface/surface2); kinh khong dung tren vung chu. Desktop Kho
+   file giu bang du cot (ke ca Vi tri luu); mobile <=720px chuyen
+   tung hang thanh the doc nhan data-label. Moi bo goc/dem/co chu
+   qua token GD1; vung bam moi >= 44px; mobile 390px khong tran
+   ngang theo cau truc CSS (min-width: 0 + overflow-wrap). --- */
+.gd5-page { min-width: 0; }
+.files-back-link, .bot-detail-back {
+  display: inline-flex; align-items: center; min-height: 44px;
+}
+.files-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); margin: var(--gap-section) 0;
+  min-width: 0;
+}
+.files-filter label { margin-top: 8px; }
+.files-filter input[type="text"], .files-filter select {
+  min-height: 44px;
+}
+.files-table-wrap { overflow-x: auto; }
+.files-table { width: 100%; border-collapse: collapse; }
+.files-table th, .files-table td {
+  padding: 10px 8px; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--border); min-width: 0;
+  overflow-wrap: anywhere;
+}
+.files-table tbody tr { min-height: var(--row-h); }
+.files-table .file-name a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.files-table input[type="checkbox"] {
+  width: 22px; height: 22px; accent-color: var(--accent);
+}
+.gd5-files-page .check-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  min-height: 44px; margin: 12px 0 0;
+}
+.gd5-files-page .actions button { min-height: 48px; }
+.bot-detail-hero {
+  display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+  border-top: 4px solid var(--accent); min-width: 0;
+  margin: var(--gap-section) 0;
+}
+.gd5-bot-detail .bot-detail-hero .avatar {
+  width: 56px; height: 56px; font-size: 24px;
+  border: 2px solid var(--surface2);
+}
+.bot-detail-title { flex: 1; min-width: 0; }
+.bot-detail-title h1 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.bot-detail-title .meta {
+  font-size: var(--fs-meta); overflow-wrap: anywhere;
+}
+.gd5-bot-detail .node {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); margin: var(--gap-section) 0;
+  min-width: 0;
+}
+.gd5-bot-detail .node h2 { margin-top: 0; }
+.gd5-bot-detail .kv, .gd5-bot-detail .notice,
+.gd5-bot-detail .banner, .gd5-bot-detail .hint {
+  overflow-wrap: anywhere;
+}
+.gd5-bot-detail .actions button, .gd5-bot-detail .actions .btn,
+.gd5-bot-detail form.inline button { min-height: 48px; }
+.gd5-bot-detail dl.config { overflow-wrap: anywhere; }
+.gd5-bot-detail .history li { overflow-wrap: anywhere; }
+.gd5-bot-detail pre.log { overflow-x: auto; }
+.gd6-login {
+  display: flex; justify-content: center; padding: 24px 12px;
+  min-width: 0;
+}
+.login-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card); width: 100%; max-width: 440px;
+  min-width: 0;
+}
+.login-card h1 { margin-top: 0; }
+.login-card input[type="password"] { min-height: 48px; }
+.login-card .primary-action { min-height: 52px; width: 100%; }
+@media (max-width: 720px) {
+  .files-table thead { display: none; }
+  .files-table, .files-table tbody, .files-table tr,
+  .files-table td { display: block; width: 100%; }
+  .files-table tr.file-row {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: var(--pad-card);
+    margin: 0 0 12px;
+  }
+  .files-table tr.file-row--empty { padding: var(--pad-card); }
+  .files-table td {
+    border-bottom: none; padding: 6px 0;
+  }
+  .files-table td::before {
+    content: attr(data-label); display: block;
+    font-size: var(--fs-meta); color: var(--gray); font-weight: 700;
+  }
+  .files-table td.file-select::before,
+  .files-table td.file-actions::before { display: none; }
+  .files-table .file-actions button { min-height: 44px; }
+  .bot-detail-hero { flex-direction: column; }
+  .gd6-login { padding: 16px 8px; }
+}
 /* --- Dải sức khỏe + bảng ngày (trang chi tiết) --- */
 .health { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; }
 .dot {
@@ -1114,6 +1614,60 @@ APP_JS = """
         dot.style.background = dot.getAttribute("data-color");
       });
   }
+
+  // (GD3 03/12/2026) Nut Sao chep ma bam trong the bao cao: lang
+  // nghe tap trung o document nen bong bong chen qua polling van
+  // bam duoc; ma day du nam o data-copy. Du phong textarea nhu
+  // nut sao chep ma bi mat hien co.
+  document.addEventListener("click", function (event) {
+    var btn = event.target && event.target.closest ?
+      event.target.closest(".hash-copy") : null;
+    if (!btn) { return; }
+    var text = btn.getAttribute("data-copy") || "";
+    function done() {
+      var old = btn.textContent;
+      btn.textContent = "Đã chép";
+      setTimeout(function () { btn.textContent = old; }, 1500);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, done);
+    } else {
+      var area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+      done();
+    }
+  });
+
+  // (GD3) Che do doc toan man hinh cho the bao cao: doi lop
+  // .msg--reading tren bong bong (CSS phu kin man hinh, cot doc
+  // 720px); Esc dong va tra tieu diem ve nut mo. Khong route moi,
+  // khong JS inline — chi APP_JS nay.
+  function setReading(msg, on) {
+    if (!msg) { return; }
+    msg.classList.toggle("msg--reading", on);
+    var btn = msg.querySelector(".report-read-btn");
+    if (btn) {
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.textContent = on ? "Đóng" : "Đọc toàn màn hình";
+      if (!on) { btn.focus(); }
+    }
+  }
+  document.addEventListener("click", function (event) {
+    var btn = event.target && event.target.closest ?
+      event.target.closest(".report-read-btn") : null;
+    if (!btn) { return; }
+    var msg = btn.closest(".msg");
+    setReading(msg, !(msg && msg.classList.contains("msg--reading")));
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") { return; }
+    var open = document.querySelector(".msg--reading");
+    if (open) { setReading(open, false); }
+  });
 
   // (Xem truoc anh phuong an A, 21/11) Anh thu nho loi (404/file
   // bi xoa): an ca khung preview, chi con chip file ben duoi.
