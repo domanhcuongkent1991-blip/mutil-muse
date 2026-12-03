@@ -439,7 +439,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 .card .kv { font-size: 17px; margin: 6px 0; word-break: break-word; }
 .cardlink { display: inline-block; margin-top: 8px; font-weight: 700; padding: 7px 0; min-height: 44px; }
 .plat {
-  display: inline-block; padding: 3px 10px; border-radius: 6px;
+  display: inline-block; padding: 3px 10px; border-radius: var(--radius-sm);
   font-size: 13px; font-weight: 800; letter-spacing: 0.06em; color: #fff;
   background: var(--gray); vertical-align: middle;
 }
@@ -449,8 +449,15 @@ details { margin-top: 8px; }
 details summary { cursor: pointer; font-weight: 700; color: var(--accent);
   min-height: 44px; }
 .chip {
-  display: inline-block; padding: 3px 12px; border-radius: var(--radius-pill);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 12px; border-radius: var(--radius-pill);
   font-size: 15px; font-weight: 700; margin-right: 6px;
+  vertical-align: middle;
+}
+/* Cham trang tri trong chip (GD2): mau theo chu chip, chi bo tro. */
+.chip-dot {
+  flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
+  background: currentColor;
 }
 .chip.green { background: var(--green-bg); color: var(--green); }
 .chip.yellow { background: var(--yellow-bg); color: var(--yellow); }
@@ -940,6 +947,110 @@ textarea { min-height: 90px; font-family: inherit; }
 .alert[data-platform="zalo"] { border-left: 8px solid var(--zalo); }
 .alert[data-platform="telegram"] { border-left: 8px solid var(--telegram); }
 .alert .meta { color: var(--gray); font-size: 15px; }
+/* --- GD2 giao dien toan bo (03/12/2026): he the/chip/nut/huy hieu
+   MuseHub cho trang Tat ca/Zalo/Telegram/Canh bao, pham vi
+   .gd2-page. Be mat chua chu luon dac (var(--surface)/surface2);
+   kinh chi o thanh loc (khung dieu huong cua trang). Moi bo goc/
+   dem/khoang cach qua token GD1 (radius/density) nen cai dat giao
+   dien ap dung duoc; mau nhan qua --accent. Tin hieu muc do giu
+   nguyen do day: vien trai canh bao 8px theo muc, do nguy hiem
+   khong lam mem. --- */
+.gd2-page .node {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card);
+}
+.gd2-page .node-head { margin-top: 0; }
+.gd2-page .stat {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft); padding: var(--pad-card);
+  border-top: 4px solid var(--accent);
+}
+.gd2-page .stat[data-stat="dead"] { border-top-color: var(--red); }
+.gd2-page .stat[data-stat="backlog"] { border-top-color: var(--yellow); }
+.gd2-page .stat .num { font-size: 28px; font-weight: 700; }
+.gd2-page .stat .lab { font-size: var(--fs-meta); }
+.gd2-page .card {
+  background: var(--surface2); border-radius: var(--radius-lg);
+  padding: var(--pad-card);
+}
+.card-head { display: flex; align-items: flex-start; gap: 12px; }
+.card-head-main { flex: 1; min-width: 0; }
+.card-head-main h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.card-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card-alert { margin: 6px 0; }
+.account-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.avatar {
+  position: relative; flex: 0 0 auto; width: 44px; height: 44px;
+  border-radius: 50%; display: inline-flex; align-items: center;
+  justify-content: center; font-size: 18px; font-weight: 700;
+  background: var(--secondary-bg); color: var(--secondary-text);
+}
+.avatar--small { width: 32px; height: 32px; font-size: 15px; }
+.avatar--zalo { background: var(--zalo); color: #fff; }
+.avatar--telegram { background: var(--telegram); color: #0b1220; }
+.avatar-dot {
+  position: absolute; right: -1px; bottom: -1px; width: 12px;
+  height: 12px; border-radius: 50%; border: 2px solid var(--surface2);
+  background: var(--gray);
+}
+.avatar-dot--ok { background: var(--dot-ok); }
+.avatar-dot--stale { background: var(--dot-stale); }
+.avatar-dot--dead { background: var(--dot-dead); }
+.gd2-page .chip.red { border: 1px solid var(--red); }
+.gd2-page .chip.yellow { border: 1px solid var(--yellow); }
+.gd2-page .chip.green { border: 1px solid var(--green); }
+.gd2-page .chip.blue { border: 1px solid var(--blue); }
+.gd2-page .chip.gray { border: 1px solid var(--gray); }
+.gd2-page .filters {
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 10px; box-shadow: var(--shadow-soft);
+}
+.gd2-page .chipbtn.active {
+  background: var(--accent); border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.gd2-page .feed-row {
+  display: flex; gap: 10px; background: var(--surface2);
+  border-radius: var(--radius-md); padding: var(--pad-card);
+  box-shadow: var(--shadow-soft);
+}
+.feed-main { flex: 1; min-width: 0; }
+.gd2-page .feed-row .head { font-size: var(--fs-meta); }
+.gd2-page .feed-row .status { font-size: var(--fs-meta); }
+.gd2-page .alert {
+  background: var(--surface2); border-radius: var(--radius-md);
+  padding: var(--pad-card); box-shadow: var(--shadow-soft);
+}
+.gd2-page .alert[data-level="red"] { border-left: 8px solid var(--red); }
+.gd2-page .alert[data-level="yellow"] { border-left: 8px solid var(--yellow); }
+.gd2-page .alert[data-level="blue"] { border-left: 8px solid var(--blue); }
+.gd2-page .alert[data-level="gray"] { border-left: 8px solid var(--gray); }
+.alert-head {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin-bottom: 6px;
+}
+.alert-text { overflow-wrap: anywhere; }
+.gd2-page .alert .meta { font-size: var(--fs-meta); margin-top: 4px; }
+.gd2-page .banner, .gd2-page .notice {
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+  padding: var(--pad-card);
+}
+.gd2-page .cardlink {
+  display: inline-flex; align-items: center; min-height: 44px;
+}
+.gd2-page .card .actions button, .gd2-page .card .actions .btn {
+  min-height: 48px;
+}
+@media (max-width: 720px) {
+  .gd2-page .filters select, .gd2-page .filters input[type="search"] {
+    min-width: 0; flex: 1 1 140px;
+  }
+  .gd2-page .card .actions button, .gd2-page .card .actions .btn {
+    flex: 1 1 auto;
+  }
+}
 /* --- Dải sức khỏe + bảng ngày (trang chi tiết) --- */
 .health { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; }
 .dot {
