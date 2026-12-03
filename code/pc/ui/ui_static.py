@@ -179,7 +179,9 @@ html[data-bg="dem-sau"] body::before { background-image: url("/static/bg/dem-sau
 html[data-bg="tim-khoi"] body::before { background-image: url("/static/bg/tim-khoi"); }
 /* Bo 10 anh phong nen co san (03/12/2026): anh cung nguon
    /static/bg/<ma> (CSP img-src 'self' giu nguyen); lop phu theo
-   khoa bg-overlay nhu anh tu chon, be mat chua chu luon dac. */
+   khoa bg-overlay nhu anh tu chon. Bong bong + be mat chua chu
+   dac; rieng vung tin nhan tab Chat trong suot khi co nen de
+   anh hien qua (xem khoi nen sau khung chat ben duoi). */
 html[data-bg="vu-tru"] body::before { background-image: url("/static/bg/vu-tru"); }
 html[data-bg="thien-nhien"] body::before { background-image: url("/static/bg/thien-nhien"); }
 html[data-bg="anime"] body::before { background-image: url("/static/bg/anime"); }
@@ -196,10 +198,11 @@ html[data-bg]:not([data-bg="none"]) body::after {
 }
 /* Nen anh tu chon (bo sung 03/12/2026): anh cung nguon
    /static/bg-custom (CSP img-src 'self' giu nguyen); lop phu
-   mau nen trang theo khoa bg-overlay thay scrim preset. Be mat
-   chua chu (the, bong bong, form, bang) luon dac o moi muc phu.
-   Tuong phan chu chinh tren lop phu muc cao nhat (75%, anh xau
-   nhat den/trang) da do >= 4,5:1 ca 2 theme (test bo sung). */
+   mau nen trang theo khoa bg-overlay thay scrim preset. Tu
+   23:22 03/12/2026 gia tri khoa la DO NOI phong nen: 100%
+   nen hien hoan toan (alpha phu 0), 0% nen diu nhat (alpha
+   phu 1). Bong bong + be mat chua chu luon dac o moi muc nen
+   chu tren bong bong dat tuong phan >= 4,5:1 ca 2 theme. */
 html[data-bg="custom"] body::before {
   background-image: url("/static/bg-custom");
 }
@@ -216,11 +219,11 @@ html[data-bg][data-bg="hoa-anh-dao-2"] body::after,
 html[data-bg][data-bg="sa-mac"] body::after {
   background: var(--bg-overlay);
 }
-/* Do mo lop nen 0-100% (bo sung 22:47 03/12/2026): quy tac
-   html[data-bg-overlay="<phan tram>"] cho tung muc 0..100 o ca
-   3 ngu canh theme duoc sinh o cuoi chuoi APP_CSS (ham
-   _bg_overlay_css ben duoi) de thanh truot phan tram nao cung
-   co alpha tuong ung; mac dinh 50% van o token :root/hades. */
+/* Do noi phong nen 0-100% (bo sung 22:47, chot chieu 23:22
+   03/12/2026): quy tac html[data-bg-overlay="<phan tram>"]
+   cho tung muc 0..100 o ca 3 ngu canh theme duoc sinh o cuoi
+   chuoi APP_CSS (ham _bg_overlay_css ben duoi); alpha lop phu
+   = 100 - do noi, mac dinh 50% van o token :root/hades. */
 /* Dinh dang chu (bo sung 03/12/2026): phong he thong dong goi
    san (khong tai phong ngoai — CSP font-src mac dinh 'self' tu
    default-src), do dam va gian dong qua token. */
@@ -971,6 +974,49 @@ textarea { min-height: 90px; font-family: inherit; }
   text-align: center; color: var(--gray); font-size: 15px;
   padding: 8px 0;
 }
+/* Nen sau khung chat (chu nhan chot 23:20-23:22 03/12/2026):
+   khi co phong nen (anh co san hoac anh tu tai), cot chat va
+   vung tin nhan trong tab Chat trong suot/kinh nhe de anh nen
+   hien qua sau cac bong bong; thanh truot do noi dieu chinh
+   muc nen hien ro qua lop phu toan trang. Bong bong (.msg) +
+   chip file van dac (token hex) nen chu doc ro o moi muc.
+   Chu ngoai bong bong trong khung chat (dau phong, o loc, dong
+   vong da dung, dong tin cu nhat, form gui tin) dat tren be
+   mat dac de khong phai doc chu truc tiep tren anh. Selector
+   khoanh trong .center-chat-section nen hop tinh trang chi
+   tiet viec (.center-chat-box--static, ngoai section) giu dac. */
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-main {
+  background: transparent;
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-box {
+  background: transparent;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-room-head,
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-sender-filter,
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-room-head {
+  padding: 8px 10px;
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-sender-filter {
+  padding: 6px 10px;
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-form {
+  padding: 8px 10px;
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-round-stopped {
+  background: var(--surface);
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-oldest-line {
+  width: fit-content; margin: 4px auto; padding: 4px 12px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+}
 /* Huy hieu "@" tren tab Chat (tin tag chu nhan chua doc). */
 .tab .badge--mention { background: var(--purple); }
 @media (max-width: 720px) {
@@ -1590,9 +1636,10 @@ textarea { min-height: 90px; font-family: inherit; }
     Arial, sans-serif;
 }
 .appearance-fw-sample--dam { font-weight: 700; }
-/* Thanh truot do mo lop nen (bo sung 22:47 03/12/2026): keo
-   chinh 0-100%, so phan tram hien ben phai (JS cap nhat khi keo,
-   tat JS van luu duoc qua form thuong). */
+/* Thanh truot do noi phong nen (bo sung 22:47, chot chieu
+   23:22 03/12/2026): keo chinh 0-100%, 100% nen hien ro nhat,
+   so phan tram hien ben phai (JS cap nhat khi keo, tat JS van
+   luu duoc qua form thuong). */
 .bg-overlay-slider {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
 }
@@ -1839,22 +1886,31 @@ ul.alerts li { margin: 6px 0; }
 
 
 def _bg_overlay_css():
-    """Sinh quy tac alpha cho do mo lop nen 0..100% (22:47 03/12/2026).
+    """Sinh quy tac alpha cho do noi phong nen 0..100% (23:22 03/12/2026).
 
-    Thanh truot gui phan tram nguyen; moi muc co mot quy tac
+    Thanh truot gui phan tram DO NOI nguyen: 100% phong nen
+    hien hoan toan, 0% nen diu nhat. Alpha lop phu mau nen
+    trang = 100 - do noi (100% -> alpha 0, 0% -> alpha 1,
+    50% -> alpha 0.5 nhu mac dinh cu). Moi muc co mot quy tac
     ``--bg-overlay`` rieng cho theme sang, theme toi Hades va
     theme tu dong (media prefers-color-scheme: dark) de trang
     dung ngay ca khi tat JS. Mau lop phu giu nguyen mau nen
-    trang cua tung theme (sang 242,240,235; toi 4,6,15).
+    trang cua tung theme (sang 242,240,235; toi 4,6,15). Ten
+    khoa/thuoc tinh ``bg-overlay`` giu nguyen de khong doi du
+    lieu da luu; chi nghia cua gia tri doi theo chot 23:22.
     """
+
+    def _alpha(prominence):
+        overlay = 100 - prominence
+        if overlay == 0:
+            return "0"
+        if overlay == 100:
+            return "1"
+        return ("0.%02d" % overlay).rstrip("0")
+
     lines = []
     for pct in range(101):
-        if pct == 0:
-            alpha = "0"
-        elif pct == 100:
-            alpha = "1"
-        else:
-            alpha = ("0.%02d" % pct).rstrip("0")
+        alpha = _alpha(pct)
         lines.append(
             'html[data-bg-overlay="%d"] '
             '{ --bg-overlay: rgba(242, 240, 235, %s); }'
@@ -1864,15 +1920,10 @@ def _bg_overlay_css():
             '{ --bg-overlay: rgba(4, 6, 15, %s); }' % (pct, alpha))
     lines.append("@media (prefers-color-scheme: dark) {")
     for pct in range(101):
-        if pct == 0:
-            alpha = "0"
-        elif pct == 100:
-            alpha = "1"
-        else:
-            alpha = ("0.%02d" % pct).rstrip("0")
         lines.append(
             '  html[data-theme="system"][data-bg-overlay="%d"] '
-            '{ --bg-overlay: rgba(4, 6, 15, %s); }' % (pct, alpha))
+            '{ --bg-overlay: rgba(4, 6, 15, %s); }'
+            % (pct, _alpha(pct)))
     lines.append("}")
     return "\n".join(lines)
 
@@ -1905,9 +1956,10 @@ APP_JS = """
       });
   }
 
-  // (22:47 03/12/2026) Thanh truot do mo lop nen: cap nhat so
-  // phan tram ngay khi keo; gia tri chi luu khi bam Luu giao
-  // dien (form POST thuong, tat JS van dung duoc).
+  // (22:47, chot chieu 23:22 03/12/2026) Thanh truot do noi
+  // phong nen: cap nhat so phan tram ngay khi keo; gia tri chi
+  // luu khi bam Luu giao dien (form POST thuong, tat JS van
+  // dung duoc).
   document.addEventListener("input", function (event) {
     var slider = event.target;
     if (!slider || slider.id !== "bg-overlay") { return; }

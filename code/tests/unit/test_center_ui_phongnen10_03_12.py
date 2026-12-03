@@ -11,10 +11,11 @@ Phạm vi:
    về "none" và lưu lựa chọn bị từ chối 400.
 3. Trang Cài đặt giao diện: thư viện 10 ảnh thu nhỏ + tên để bấm
    chọn, ảnh thiếu file bị khóa kèm ghi chú; vẫn giữ tải ảnh tự
-   chọn, lớp phủ bg-overlay và bỏ nền ("none").
+   chọn, độ nổi phông nền bg-overlay và bỏ nền ("none").
 4. CSS: mỗi nền ảnh có quy tắc body::before + lớp phủ theo
-   bg-overlay; tương phản chữ chính trên lớp phủ 75% (ảnh xấu nhất
-   đen/trắng) đạt >= 4,5:1 cả 2 theme; bề mặt chứa chữ vẫn đặc.
+   bg-overlay (alpha phủ = 100 − độ nổi); tương phản chữ chính
+   trên lớp phủ alpha 0.75 (ảnh xấu nhất đen/trắng) đạt
+   >= 4,5:1 cả 2 theme; bề mặt chứa chữ vẫn đặc.
 
 unittest, stdlib-only. Mật khẩu trong test là mẫu giả rõ ràng.
 """
@@ -308,14 +309,16 @@ class TestPhotoBgHandler(PhongNen10Fixture):
                 'name="bg" value="%s"' % preset_id, html, preset_id)
             self.assertIn("appearance-bg-thumb--%s" % preset_id,
                           html, preset_id)
-        # Giu chuc nang cu: tai anh tu chon + bo nen; do mo lop
-        # nen la thanh truot 0-100% (sua 22:47 03/12/2026).
+        # Giu chuc nang cu: tai anh tu chon + bo nen; do noi
+        # phong nen la thanh truot 0-100% (sua 22:47, chot chieu
+        # 23:22 03/12/2026: 100% nen hien ro nhat).
         self.assertIn('name="bg" value="none"', html)
         self.assertIn("Tải ảnh nền lên", html)
         self.assertIn('<input type="range" id="bg-overlay" '
                       'name="bg-overlay" min="0" max="100" '
                       'step="1" value="50">', html)
-        self.assertIn("Độ mờ lớp nền", html)
+        self.assertIn("Độ nổi phông nền", html)
+        self.assertIn("100% (nền hiện rõ nhất)", html)
         # The nen gon (sua 22:44): luoi + the rieng cho muc Nen.
         self.assertIn("appearance-options--bg", html)
         self.assertIn("appearance-option--bg", html)
@@ -363,7 +366,8 @@ class TestPhotoBgCss(unittest.TestCase):
         self.assertIn("width: 56px", thumb)
         self.assertIn("height: 36px", thumb)
 
-    def test_overlay_75_contrast_worst_case(self):
+    def test_overlay_alpha_75_contrast_worst_case(self):
+        # Alpha phu 0.75 = do noi 25% theo chieu moi (23:22).
         light = _tokens(_block(APP_CSS, ":root"))
         dark = _tokens(_block(APP_CSS, 'html[data-theme="hades"]'))
         cases = (
