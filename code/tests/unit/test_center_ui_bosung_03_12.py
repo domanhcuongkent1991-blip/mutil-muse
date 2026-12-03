@@ -5,15 +5,21 @@ Phạm vi:
 1. Phông nền tự chọn bằng ảnh: tải ảnh multipart (PNG/JPG/WebP
    theo magic bytes, tối đa 5 MB, tên file cố định phía máy chủ),
    phục vụ qua /static/bg-custom cùng nguồn (CSP img-src 'self'
-   giữ nguyên), khóa bg="custom", lớp phủ bg-overlay 0/25/50/75,
+   giữ nguyên), khóa bg="custom", độ mờ lớp nền bg-overlay
+   thanh trượt 0–100% (sửa 22:47 03/12/2026),
    nút gỡ ảnh đưa nền về mặc định, audit + CSRF + đăng nhập như
    các POST hiện có. Nền áp ở lớp nền trang toàn giao diện.
 2. Định dạng chữ: font-family (phông hệ thống đóng gói sẵn),
    font-weight, line-height lưu qua ui-prefs, áp qua data-* +
    token CSS, reset-appearance về mặc định, giá trị lạ -> 400.
-3. Kho file: cột hành động đủ rộng, chữ nút một dòng.
+3. Kho file: cột hành động đủ rộng, chữ nút một dòng; (sửa
+   22:42 03/12/2026) cột Người gửi/Phòng một dòng, Vị trí lưu
+   chỉ ngắt tại dấu gạch, Trạng thái chỉ ngắt tại khoảng trắng.
 4. Chat: khung cao trọn vùng còn trống, vùng tin cuộn bên trong,
-   ô nhập dính đáy cùng khung (hợp đồng DOM/JS giữ nguyên).
+   ô nhập dính đáy cùng khung (hợp đồng DOM/JS giữ nguyên);
+   (sửa 22:43 03/12/2026) khung nâng sát thanh trên, cao thêm.
+5. (Sửa 22:47 03/12/2026) Thanh trượt độ mờ lớp nền 0–100% lưu
+   phía máy chủ, áp cho nền ảnh có sẵn và ảnh tự chọn.
 
 unittest, stdlib-only. Mật khẩu/token trong test là mẫu giả rõ
 ràng; ảnh test là byte giả đúng magic bytes (tầng lưu chỉ kiểm
@@ -323,9 +329,25 @@ class TestFontKeysStore(unittest.TestCase):
         for values in ({"font-family": "comic-sans"},
                        {"font-weight": "sieu-dam"},
                        {"line-height": "rong"},
-                       {"bg-overlay": "60"}):
+                       {"bg-overlay": "101"},
+                       {"bg-overlay": "-1"},
+                       {"bg-overlay": "sáu mươi"}):
             with self.assertRaises(ValueError):
                 ui_store.set_ui_appearance(self.root, values)
+
+    def test_bg_overlay_slider_percent_round_trip(self):
+        # Thanh truot phan tram (22:47 03/12/2026): muc le 60%
+        # luu/doc duoc; hai dau 0/100 cung hop le; reset ve 50.
+        for pct in ("60", "0", "100", "37"):
+            ui_store.set_ui_appearance(
+                self.root, {"bg-overlay": pct})
+            self.assertEqual(
+                ui_store.load_ui_appearance(self.root)["bg-overlay"],
+                pct)
+        ui_store.reset_ui_appearance(self.root)
+        self.assertEqual(
+            ui_store.load_ui_appearance(self.root)["bg-overlay"],
+            "50")
 
     def test_settings_old_client_six_keys_still_works(self):
         ui_store.set_ui_appearance(self.root, {"font-family": "mono"})
@@ -489,6 +511,23 @@ class TestFontKeysHandler(BosungFixture):
                   if e["action"] == "ui-prefs-appearance"]
         self.assertEqual(len(audits), 10)
 
+    def test_bg_overlay_slider_60_saves_and_applies(self):
+        cookie, csrf = self.login()
+        resp = self.post_prefs(
+            cookie, csrf, self._form(**{"bg-overlay": "60"}))
+        self.assertEqual(resp.status, 302, resp.body[:200])
+        self.assertEqual(
+            ui_store.load_ui_appearance(self.root)["bg-overlay"],
+            "60")
+        html = self.get("/", cookie).body.decode()
+        self.assertIn('data-bg-overlay="60"', html)
+        resp = self.post_prefs(
+            cookie, csrf, self._form(**{"bg-overlay": "101"}))
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(
+            ui_store.load_ui_appearance(self.root)["bg-overlay"],
+            "60")
+
     def test_strange_font_value_400_no_write(self):
         cookie, csrf = self.login()
         self.post_prefs(cookie, csrf, self._form())
@@ -539,7 +578,6 @@ class TestFontKeysHandler(BosungFixture):
         self.assertNotIn('value="remove-bg-custom"', html)
         self.assertNotIn('name="bg" value="custom"', html)
         for name, values in (
-                ("bg-overlay", ("0", "25", "50", "75")),
                 ("font-family", ("mac-dinh", "he-thong", "serif",
                                  "mono", "rounded")),
                 ("font-weight", ("thuong", "dam")),
@@ -547,13 +585,21 @@ class TestFontKeysHandler(BosungFixture):
             for value in values:
                 self.assertIn('name="%s" value="%s"' % (name, value),
                               html, (name, value))
+        # Thanh truot do mo lop nen thay 4 muc co dinh.
+        self.assertIn('<input type="range" id="bg-overlay" '
+                      'name="bg-overlay" min="0" max="100" '
+                      'step="1" value="50">', html)
+        self.assertIn('<output id="bg-overlay-value" '
+                      'for="bg-overlay">50%</output>', html)
+        self.assertNotIn('name="bg-overlay" value="75"', html)
         self.post_upload(cookie, csrf, PNG_BYTES)
         self.post_prefs(cookie, csrf, self._form(bg="custom"))
         html = self.get("/settings", cookie).body.decode()
         self.assertIn('value="remove-bg-custom"', html)
         self.assertIn('name="bg" value="custom" checked', html)
         self.assertIn('name="font-family" value="serif" checked', html)
-        self.assertIn('name="bg-overlay" value="75" checked', html)
+        self.assertIn('step="1" value="75">', html)
+        self.assertIn('for="bg-overlay">75%</output>', html)
 
 
 class TestBosungCss(unittest.TestCase):
@@ -564,11 +610,25 @@ class TestBosungCss(unittest.TestCase):
         self.assertIn("background: var(--bg-overlay)", APP_CSS)
         root = _tokens(_block(APP_CSS, ":root"))
         self.assertEqual(root["--bg-overlay"], "rgba(242, 240, 235, 0.5)")
-        for level in ("0", "25", "75"):
+        for level in ("0", "25", "60", "75", "100"):
             self.assertIn('html[data-bg-overlay="%s"]' % level, APP_CSS)
             self.assertIn(
                 'html[data-theme="hades"][data-bg-overlay="%s"]' % level,
                 APP_CSS)
+            self.assertIn(
+                'html[data-theme="system"][data-bg-overlay="%s"]'
+                % level, APP_CSS)
+        # Muc le 60% (anh mau chu nhan) co alpha dung 0.6.
+        _rgb, alpha = _rgba(_tokens(_block(
+            APP_CSS, 'html[data-bg-overlay="60"]'))["--bg-overlay"])
+        self.assertEqual(alpha, 0.6)
+        # Thanh truot + JS cap nhat so phan tram khi keo.
+        slider = _block(APP_CSS, '.bg-overlay-slider input[type="range"]')
+        self.assertIn("min-height: 44px", slider)
+        self.assertIn("accent-color: var(--accent)", slider)
+        from pc.ui.ui_static import APP_JS
+        self.assertIn('"bg-overlay-value"', APP_JS)
+        self.assertIn('slider.value + "%"', APP_JS)
 
     def test_font_tokens_and_rules(self):
         self.assertIn("font-family: var(--font-family)", APP_CSS)
@@ -621,7 +681,20 @@ class TestBosungCss(unittest.TestCase):
 
     def test_files_table_action_column(self):
         table = _block(APP_CSS, ".files-table")
-        self.assertIn("min-width: 880px", table)
+        self.assertIn("min-width: 1424px", table)
+        # Sua 22:42: Nguoi gui/Phong mot dong, Vi tri luu chi
+        # ngat tai dau gach, Trang thai chi ngat tai khoang trang.
+        sender = _block(APP_CSS, ".files-table .file-sender")
+        self.assertIn("min-width: 200px", sender)
+        self.assertIn("white-space: nowrap", sender)
+        self.assertIn("overflow-wrap: normal", sender)
+        store = _block(APP_CSS, ".files-table .file-store")
+        self.assertIn("min-width: 280px", store)
+        self.assertIn("overflow-wrap: normal", store)
+        room = _block(APP_CSS, ".files-table .file-room")
+        self.assertIn("white-space: nowrap", room)
+        state = _block(APP_CSS, ".files-table .file-state")
+        self.assertIn("overflow-wrap: normal", state)
         actions = _block(APP_CSS, ".files-table .file-actions")
         self.assertIn("min-width: 96px", actions)
         self.assertIn("white-space: nowrap", actions)
@@ -636,7 +709,16 @@ class TestBosungCss(unittest.TestCase):
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
         section = _block(block, ".center-chat-section")
         self.assertIn("display: flex", section)
-        self.assertIn("height: calc(100dvh - 190px)", section)
+        # Sua 22:43: khung len sat thanh tren (tieu de trang/muc
+        # an khoi dong chay), cao them phan da giai phong.
+        self.assertIn("height: calc(100dvh - 124px)", section)
+        self.assertIn("margin-top: 8px", section)
+        self.assertIn("body.has-chat-tab > h1", block)
+        self.assertIn(".center-chat-section > h2", block)
+        html = ui_pages.dashboard_page_html(
+            "<p>fragment</p>", "csrf",
+            fragment_url="/fragments/dashboard?tab=chat&room=chung")
+        self.assertIn('class="has-tabs has-chat-tab"', html)
         main = _block(block, ".center-chat-main")
         self.assertIn("flex-direction: column", main)
         self.assertIn("background: var(--surface)", main)

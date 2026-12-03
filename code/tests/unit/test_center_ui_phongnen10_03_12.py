@@ -308,11 +308,17 @@ class TestPhotoBgHandler(PhongNen10Fixture):
                 'name="bg" value="%s"' % preset_id, html, preset_id)
             self.assertIn("appearance-bg-thumb--%s" % preset_id,
                           html, preset_id)
-        # Giu chuc nang cu: tai anh tu chon + lop phu + bo nen.
+        # Giu chuc nang cu: tai anh tu chon + bo nen; do mo lop
+        # nen la thanh truot 0-100% (sua 22:47 03/12/2026).
         self.assertIn('name="bg" value="none"', html)
         self.assertIn("Tải ảnh nền lên", html)
-        self.assertIn('name="bg-overlay" value="75"', html)
-        self.assertIn("Lớp phủ nền ảnh", html)
+        self.assertIn('<input type="range" id="bg-overlay" '
+                      'name="bg-overlay" min="0" max="100" '
+                      'step="1" value="50">', html)
+        self.assertIn("Độ mờ lớp nền", html)
+        # The nen gon (sua 22:44): luoi + the rieng cho muc Nen.
+        self.assertIn("appearance-options--bg", html)
+        self.assertIn("appearance-option--bg", html)
 
     def test_settings_missing_photo_disabled_with_note(self):
         html = ui_pages.ui_settings_page_html(
@@ -340,6 +346,22 @@ class TestPhotoBgCss(unittest.TestCase):
                 ".appearance-bg-thumb--%s" % preset_id, APP_CSS,
                 preset_id)
         self.assertNotIn('style="', APP_CSS)
+
+    def test_bg_option_cards_compact_horizontal(self):
+        # Sua 22:44: the nen thap, anh thu nho + ten nam ngang,
+        # ten khong bi cat giua chu; luoi cot rong hon.
+        grid = _block(APP_CSS, ".appearance-options--bg")
+        self.assertIn("minmax(260px, 1fr)", grid)
+        card = _block(
+            APP_CSS, ".gd4-settings-page .appearance-option--bg")
+        self.assertIn("min-height: 56px", card)
+        label = _block(
+            APP_CSS, ".appearance-option--bg .appearance-option-label")
+        self.assertIn("overflow-wrap: normal", label)
+        self.assertIn("word-break: normal", label)
+        thumb = _block(APP_CSS, ".appearance-bg-thumb--photo")
+        self.assertIn("width: 56px", thumb)
+        self.assertIn("height: 36px", thumb)
 
     def test_overlay_75_contrast_worst_case(self):
         light = _tokens(_block(APP_CSS, ":root"))

@@ -38,8 +38,12 @@ class TestKhoFileViTri(unittest.TestCase):
             files, "csrf", {"muse-1996": "1996"},
             current_store_dir="/data/kho-rieng")
         self.assertIn("Vị trí lưu", html)
-        self.assertIn("Tùy chọn — /data/kho-rieng", html)
-        self.assertIn("Thư mục lưu hiện tại: /data/kho-rieng", html)
+        # Duong dan chi ngat tai dau gach (sua 22:42 03/12/2026).
+        self.assertIn("Tùy chọn — /<wbr>data/<wbr>kho-rieng", html)
+        self.assertIn(
+            "Thư mục lưu hiện tại: /<wbr>data/<wbr>kho-rieng", html)
+        self.assertIn('class="file-sender"', html)
+        self.assertIn('class="file-store"', html)
         for column in ("Tên file", "Dung lượng", "Người gửi",
                        "Ngày gửi", "Phòng", "Trạng thái"):
             self.assertIn(column, html)

@@ -15,7 +15,7 @@ from __future__ import annotations
 import html
 import re
 import time
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from pc.ui.ui_store import (
     CHIP_NO_REPLY_SEEN,
@@ -77,6 +77,18 @@ def human_file_size(size_bytes):
     if size < 1024 * 1024 * 1024:
         return "%s MB" % _one_decimal(size / (1024 * 1024))
     return "%s GB" % _one_decimal(size / (1024 * 1024 * 1024))
+
+
+def _path_break_html(path):
+    """Escape duong dan va chen diem ngat dong sau moi dau gach.
+
+    Duong dan dai chi ngat tai dau "/" (hoac "\\") thay vi bi
+    cat giua mot doan ten thu muc khi cot hep.
+    """
+    parts = re.split(r"([/\\])", str(path or ""))
+    return "".join(
+        esc(part) + ("<wbr>" if part in ("/", "\\") else "")
+        for part in parts)
 
 
 def _one_decimal(value):
@@ -200,7 +212,7 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
             '<button class="small" type="submit">Đăng xuất</button>'
             "</form></div>"
         ) % (sidebar_toggle, esc(title), theme_toggle, csrf_input)
-        if body_class != "has-tabs":
+        if "has-tabs" not in body_class.split():
             sidebar = sidebar_nav_html(active_nav)
     classes = body_class
     if sidebar:
@@ -1515,6 +1527,10 @@ def dashboard_page_html(fragment_html, csrf_token, fragment_url=None,
     trang khong co ``notice`` thi khong hien lai."""
     if fragment_url is None:
         fragment_url = "/fragments/dashboard"
+    body_class = "has-tabs"
+    tab_values = parse_qs(urlparse(fragment_url).query).get("tab")
+    if tab_values and tab_values[0] == "chat":
+        body_class += " has-chat-tab"
     body = (
         "<h1>Bot của tôi</h1>"
         "%s"
@@ -1523,7 +1539,7 @@ def dashboard_page_html(fragment_html, csrf_token, fragment_url=None,
         "%s"
     ) % (notice_banner, esc(fragment_url), fragment_html, static_html)
     return layout("Bot của tôi", body, csrf_token=csrf_token,
-                  body_class="has-tabs")
+                  body_class=body_class)
 
 
 # ---------------------------------------------------------------------------
@@ -2630,7 +2646,8 @@ def center_chat_tab_html(rooms, current_room, room_label, messages,
     trai danh sach phong (300px) + cot phai khung chat; khoang cach
     2 cot 16px; dien thoai <= 720px xep doc (CSS). Hop chat tab Chat
     desktop co gian trong section cao tron vung con trong
-    calc(100dvh - 190px) san 600px, hop san 280px, o nhap dinh
+    calc(100dvh - 124px) san 600px (tieu de trang/muc an khoi
+    dong chay de khung len sat thanh tren), hop san 280px, o nhap dinh
     day cung khung chat chung (bo sung 03/12/2026 thay san 900px
     lam section tran man hinh; dien thoai 40vh/320px — SUA L1
     21/11, da duoc chu nhan chot);
@@ -3214,11 +3231,11 @@ def center_files_page_html(files, csrf_token, account_names,
                            esc(item.get("file_name") or file_id)))
         store_dir = item.get("store_dir") or ""
         if store_dir:
-            store_text = ("%s — %s" % (
+            store_html = ("%s — %s" % (
                 "Mặc định" if item.get("store_is_default")
-                else "Tùy chọn", store_dir))
+                else "Tùy chọn", _path_break_html(store_dir)))
         else:
-            store_text = "—"
+            store_html = "—"
         # GĐ5: data-label cho từng ô — desktop vẫn là bảng đủ cột
         # (kể cả Vị trí lưu), mobile CSS chuyển mỗi hàng thành thẻ
         # đọc nhãn từ data-label, cùng một form/xóa như cũ.
@@ -3226,19 +3243,19 @@ def center_files_page_html(files, csrf_token, account_names,
             '<tr class="file-row" data-file-id="%s" data-state="%s">'
             '<td class="file-select" data-label="Chọn">%s</td>'
             '<td class="file-name" data-label="Tên file">%s</td>'
-            '<td data-label="Dung lượng">%s</td>'
-            '<td data-label="Người gửi">%s</td>'
-            '<td data-label="Ngày gửi">%s</td>'
-            '<td data-label="Phòng">%s</td>'
+            '<td class="file-size" data-label="Dung lượng">%s</td>'
+            '<td class="file-sender" data-label="Người gửi">%s</td>'
+            '<td class="file-date" data-label="Ngày gửi">%s</td>'
+            '<td class="file-room" data-label="Phòng">%s</td>'
             '<td class="file-store" data-label="Vị trí lưu">%s</td>'
-            '<td data-label="Trạng thái">%s</td>'
+            '<td class="file-state" data-label="Trạng thái">%s</td>'
             '<td class="file-actions" data-label="Thao tác">%s</td></tr>'
             % (esc(file_id), esc(state), checkbox, name_html,
                esc(human_file_size(item.get("file_size"))),
                esc(account_names.get(item.get("uploaded_by"),
                                      item.get("uploaded_by") or "")),
                esc(when_text), esc(item.get("room") or "—"),
-               esc(store_text), esc(state), delete_cell))
+               store_html, esc(state), delete_cell))
     if not rows:
         rows = ('<tr class="file-row file-row--empty">'
                 '<td colspan="9">Chưa có file nào khớp '
@@ -3252,8 +3269,8 @@ def center_files_page_html(files, csrf_token, account_names,
     current_store_html = ""
     if current_store_dir:
         current_store_html = (
-            "<p>Thư mục lưu hiện tại: %s</p>"
-            % esc(current_store_dir))
+            '<p class="files-current-store">Thư mục lưu hiện tại: '
+            "%s</p>" % _path_break_html(current_store_dir))
     body = (
         '<div class="gd5-page gd5-files-page">'
         '<p><a class="files-back-link" href="/?tab=center">'
@@ -3271,10 +3288,15 @@ def center_files_page_html(files, csrf_token, account_names,
         '<form method="post" action="/center/files/delete">'
         '<input type="hidden" name="csrf_token" value="%s">'
         '<div class="files-table-wrap"><table class="files-table">'
-        "<thead><tr><th></th><th>Tên file</th>"
-        "<th>Dung lượng</th><th>Người gửi</th><th>Ngày gửi</th>"
-        "<th>Phòng</th><th>Vị trí lưu</th><th>Trạng thái</th>"
-        "<th></th></tr></thead>"
+        '<thead><tr><th class="file-select"></th>'
+        '<th class="file-name">Tên file</th>'
+        '<th class="file-size">Dung lượng</th>'
+        '<th class="file-sender">Người gửi</th>'
+        '<th class="file-date">Ngày gửi</th>'
+        '<th class="file-room">Phòng</th>'
+        '<th class="file-store">Vị trí lưu</th>'
+        '<th class="file-state">Trạng thái</th>'
+        '<th class="file-actions"></th></tr></thead>'
         "<tbody>%s</tbody></table></div>%s"
         '<label class="check-item"><input type="checkbox" '
         'name="confirm" value="1"> Tôi xác nhận xóa các file đã '
@@ -3559,18 +3581,21 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
     # neo nhóm Giao diện sau khi lưu. Nút Sáng/Tối trên thanh trên
     # vẫn dùng action set-theme riêng như trước.
     def _appearance_option(name, value, label, sample_html="",
-                           note="", disabled=False):
+                           note="", disabled=False, option_class=""):
         checked = " checked" if appearance_values.get(name) == value \
             and not disabled else ""
         note_html = ('<span class="appearance-option-note">%s</span>'
                      % esc(note)) if note else ""
+        label_class = "appearance-option"
+        if option_class:
+            label_class += " " + option_class
         return (
-            '<label class="appearance-option">'
+            '<label class="%s">'
             '<input type="radio" name="%s" value="%s"%s%s>'
             '<span class="appearance-option-main">%s'
             '<span class="appearance-option-label">%s</span></span>'
             "%s</label>"
-            % (esc(name), esc(value), checked,
+            % (esc(label_class), esc(name), esc(value), checked,
                " disabled" if disabled else "", sample_html,
                esc(label), note_html))
 
@@ -3612,20 +3637,25 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             "accent", "hong-dam", "Hồng đậm",
             _swatch("swatch", "hong-dam")),
     ))
+    bg_option_class = "appearance-option--bg"
     bg_options = "".join((
         _appearance_option(
             "bg", "none", "Không ảnh", _swatch("bg-thumb", "none"),
-            "Mặc định"),
+            "Mặc định", option_class=bg_option_class),
         _appearance_option(
-            "bg", "be-am", "Be ấm", _swatch("bg-thumb", "be-am")),
+            "bg", "be-am", "Be ấm", _swatch("bg-thumb", "be-am"),
+            option_class=bg_option_class),
         _appearance_option(
             "bg", "xanh-suong", "Xanh sương",
-            _swatch("bg-thumb", "xanh-suong")),
+            _swatch("bg-thumb", "xanh-suong"),
+            option_class=bg_option_class),
         _appearance_option(
-            "bg", "dem-sau", "Đêm sâu", _swatch("bg-thumb", "dem-sau")),
+            "bg", "dem-sau", "Đêm sâu", _swatch("bg-thumb", "dem-sau"),
+            option_class=bg_option_class),
         _appearance_option(
             "bg", "tim-khoi", "Tím khói",
-            _swatch("bg-thumb", "tim-khoi")),
+            _swatch("bg-thumb", "tim-khoi"),
+            option_class=bg_option_class),
     ))
     # Bo 10 anh phong nen co san (03/12/2026): anh thu nho lay tu
     # route cung nguon /static/bg/<ma> qua CSS (khong <img> inline,
@@ -3639,17 +3669,27 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
             'appearance-bg-thumb--photo appearance-bg-thumb--%s" '
             'aria-hidden="true"></span>' % esc(photo_id),
             "" if photo_available else "Chưa có file ảnh",
-            disabled=not photo_available)
+            disabled=not photo_available,
+            option_class=bg_option_class)
     if bg_custom:
         bg_options += _appearance_option(
             "bg", "custom", "Ảnh tự chọn",
-            _swatch("bg-thumb", "custom"))
-    bg_overlay_options = "".join((
-        _appearance_option("bg-overlay", "0", "0%"),
-        _appearance_option("bg-overlay", "25", "25%"),
-        _appearance_option("bg-overlay", "50", "50%", "", "Mặc định"),
-        _appearance_option("bg-overlay", "75", "75%"),
-    ))
+            _swatch("bg-thumb", "custom"),
+            option_class=bg_option_class)
+    # Thanh truot do mo lop nen 0-100% (bo sung 22:47 03/12/2026):
+    # thay 4 muc co dinh 0/25/50/75; gia tri hien tai lay tu khoa
+    # da luu (mac dinh 50), JS cap nhat so phan tram khi keo.
+    bg_overlay_value = appearance_values.get("bg-overlay", "50")
+    bg_overlay_slider = (
+        '<div class="bg-overlay-slider">'
+        '<label for="bg-overlay">Độ mờ lớp nền</label>'
+        '<input type="range" id="bg-overlay" name="bg-overlay" '
+        'min="0" max="100" step="1" value="%s">'
+        '<output id="bg-overlay-value" for="bg-overlay">%s%%</output>'
+        "</div>"
+        '<div class="bg-overlay-scale"><span>0%%</span>'
+        "<span>50%% (mặc định)</span><span>100%%</span></div>"
+        % (esc(bg_overlay_value), esc(bg_overlay_value)))
 
     def _ff_sample(value):
         return ('<span class="appearance-ff-sample '
@@ -3756,12 +3796,15 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<fieldset class="appearance-group"><legend>Màu nhấn</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Nền</legend>'
-        '<div class="appearance-options">%s</div></fieldset>'
-        '<fieldset class="appearance-group"><legend>Lớp phủ nền '
-        "ảnh</legend>"
-        '<div class="appearance-options">%s</div>'
-        '<p class="hint">Áp cho 10 nền ảnh có sẵn và nền Ảnh tự '
-        "chọn; mức cao thì ảnh mờ hơn, chữ dễ đọc hơn.</p></fieldset>"
+        '<div class="appearance-options appearance-options--bg">'
+        "%s</div></fieldset>"
+        '<fieldset class="appearance-group"><legend>Độ mờ lớp '
+        "nền</legend>"
+        "%s"
+        '<p class="hint">Kéo thanh trượt để chỉnh độ mờ lớp phủ '
+        "từ 0%% đến 100%%; áp cho 10 nền ảnh có sẵn và nền Ảnh tự "
+        "chọn. Mức cao thì ảnh mờ hơn, chữ dễ đọc hơn.</p>"
+        "</fieldset>"
         '<fieldset class="appearance-group"><legend>Cỡ chữ</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Phông chữ</legend>'
@@ -3813,7 +3856,7 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         "nền tự chọn đã tải.</p>"
         "</form>"
     ) % (esc(csrf_token), theme_options, accent_options, bg_options,
-         bg_overlay_options, font_options, font_family_options,
+         bg_overlay_slider, font_options, font_family_options,
          font_weight_options, line_height_options, density_options,
          radius_options, glass_options, esc(csrf_token),
          bg_custom_remove_form, esc(csrf_token))

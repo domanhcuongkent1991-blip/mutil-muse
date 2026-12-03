@@ -155,10 +155,14 @@ class TestChatFullHeight(unittest.TestCase):
         # calc(100dvh - 190px) (chrome that sau GD1: thanh tren
         # 69 + h1 67 + dem day 40 + khe 14), san 600px; vung tin
         # san 280px van khong bi ep thanh dai mong.
+        # (Sua 22:43 03/12/2026) Tab Chat an tieu de trang/muc
+        # khoi dong chay nen chrome con 124px (thanh tren 69 +
+        # khe 8 + dem day 40 + du phong 7), khung cao hon.
         block = _media_block(APP_CSS, "@media (min-width: 721px)")
         section = _css_block(block, ".center-chat-section")
         self.assertIn("display: flex", section)
-        self.assertIn("height: calc(100dvh - 190px)", section)
+        self.assertIn("height: calc(100dvh - 124px)", section)
+        self.assertIn("body.has-chat-tab > h1", block)
         self.assertIn("min-height: 600px", section)
         box = _css_block(block, ".center-chat-section .center-chat-box")
         self.assertIn("flex: 1", box)
