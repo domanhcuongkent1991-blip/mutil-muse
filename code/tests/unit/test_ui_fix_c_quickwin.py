@@ -28,6 +28,12 @@ MIN_HEIGHT_PX = 40
 
 SO_NO_PATH = Path(__file__).resolve().parents[3] / "multibot-design" / "SO-NO.md"
 
+
+def setUpModule():
+    if not SO_NO_PATH.exists():
+        raise unittest.SkipTest(
+            "cay dich khong co so no: %s" % SO_NO_PATH)
+
 DEBT_ITEMS = {
     # id: (mô tả cốt lõi phải có trong SO-NO.md, mức độ)
     "UI-A6-07": ("Phòng: Riêng: muse-chinh", "P2"),

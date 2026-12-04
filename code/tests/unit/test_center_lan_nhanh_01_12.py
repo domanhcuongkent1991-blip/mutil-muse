@@ -14,14 +14,26 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "muse-side"))
-sys.path.insert(0, str(Path.home() / "workspace/multibot-runtime/ops"))
+sys.path.insert(0, str(ROOT.parent / "multibot-runtime" / "ops"))
 
-import center_claims  # noqa: E402
-import center_discussion  # noqa: E402
-import center_dispatcher  # noqa: E402
-import center_fetcher  # noqa: E402
-import center_outbox  # noqa: E402
-import center_plan_cycle  # noqa: E402
+_IMPORT_ERROR = None
+try:
+    import center_claims  # noqa: E402
+    import center_discussion  # noqa: E402
+    import center_dispatcher  # noqa: E402
+    import center_fetcher  # noqa: E402
+    import center_outbox  # noqa: E402
+    import center_plan_cycle  # noqa: E402
+except ImportError as _exc:  # cay dich thieu module muse-side/ops
+    _IMPORT_ERROR = _exc
+
+
+def setUpModule():
+    if _IMPORT_ERROR is not None:
+        raise unittest.SkipTest(
+            "pham vi cay dich khong co module muse-side/ops: %s"
+            % _IMPORT_ERROR)
+
 import dispatcher  # noqa: E402
 
 ACC = "muse-chinh"

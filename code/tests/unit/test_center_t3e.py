@@ -39,11 +39,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[2] / "muse-side"))
 sys.path.insert(
-    0, str(Path("/home/hatch/workspace/multibot-runtime") / "ops"))
+    0, str(Path(__file__).resolve().parents[2].parent
+           / "multibot-runtime" / "ops"))
 
-import center_worker_brief  # noqa: E402
-import center_dispatcher  # noqa: E402
-import center_overdue  # noqa: E402
+
+_IMPORT_ERROR = None
+try:
+    import center_worker_brief  # noqa: E402
+    import center_dispatcher  # noqa: E402
+    import center_overdue  # noqa: E402
+except ImportError as _exc:  # cay dich thieu module muse-side/ops
+    _IMPORT_ERROR = _exc
+
+
+def setUpModule():
+    if _IMPORT_ERROR is not None:
+        raise unittest.SkipTest(
+            "pham vi cay dich khong co module muse-side/ops: %s"
+            % _IMPORT_ERROR)
+
 from pc.center.center_store import (  # noqa: E402
     CenterStore, MAX_MENTIONS, parse_mentions, ROOM_CHUNG,
 )

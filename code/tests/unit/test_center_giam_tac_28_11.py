@@ -23,15 +23,30 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TREE_ROOT = Path("/home/hatch/workspace/multibot-code")
-RUNTIME_OPS = Path("/home/hatch/workspace/multibot-runtime/ops")
+TREE_ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_OPS = TREE_ROOT.parent / "multibot-runtime" / "ops"
 for _p in (str(TREE_ROOT / "muse-side"), str(TREE_ROOT), str(RUNTIME_OPS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import center_dispatcher  # noqa: E402
-import center_leader  # noqa: E402
-import center_outbox  # noqa: E402
+_IMPORT_ERROR = None
+try:
+    import center_dispatcher  # noqa: E402
+    import center_leader  # noqa: E402
+    import center_outbox  # noqa: E402
+except ImportError as _exc:  # cay dich thieu module muse-side/ops
+    _IMPORT_ERROR = _exc
+
+
+def setUpModule():
+    if not BRIEF.exists():
+        raise unittest.SkipTest(
+            "cay dich khong co center_worker_brief: %s" % BRIEF)
+    if _IMPORT_ERROR is not None:
+        raise unittest.SkipTest(
+            "pham vi cay dich khong co module muse-side/ops: %s"
+            % _IMPORT_ERROR)
+
 
 BRIEF = RUNTIME_OPS / "center_worker_brief.py"
 TASK_ID = "t-abcdef000001"

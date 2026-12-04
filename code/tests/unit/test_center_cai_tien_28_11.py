@@ -164,12 +164,14 @@ class TestDispatcherSweep(unittest.TestCase):
         later = T0 + center_claims.ACK_WAIT_SECONDS + 30
         summary = self._cycle(later, woken)
         self.assertFalse(summary["cap_blocked"])
+        window = 12 * 100
         for _step in range(12):
             self._cycle(later + 10 + _step * 100, woken)
         self.assertIn("t-000000000003", woken)
-        # Nhip gian: viec 1 khong bi wake qua 1 lan moi ACK_WAIT
-        # (cua so test dai ~1540 giay nen toi da 6 lan).
-        self.assertLessEqual(woken.count("t-000000000001"), 6)
+        # Nhip gian: viec 1 khong bi wake qua 1 lan moi ACK_WAIT;
+        # gioi han suy ra tu hang so hien hanh cua dispatcher.
+        max_wakes = int(window // center_claims.ACK_WAIT_SECONDS) + 3
+        self.assertLessEqual(woken.count("t-000000000001"), max_wakes)
 
     def test_three_no_ack_defers_task(self):
         # Viec khong phai chu nhan: du 3 wake da phat khong ack thi
@@ -186,7 +188,8 @@ class TestDispatcherSweep(unittest.TestCase):
         summary = {}
         # (Sua 02/12) Re-wake gian theo ACK_WAIT_SECONDS nen can
         # nhieu vong hon de du 3 wake khong ack.
-        for _round in range(30):
+        max_rounds = int(center_claims.ACK_WAIT_SECONDS * 4 // 70) + 10
+        for _round in range(max_rounds):
             summary = self._cycle(now, woken)
             if "t-000000000001" in summary.get("deferred_tasks", []):
                 break
@@ -209,7 +212,8 @@ class TestDispatcherSweep(unittest.TestCase):
         woken = []
         now = T0 + 10
         wake_alerts = []
-        for _round in range(40):
+        max_rounds = int(center_claims.ACK_WAIT_SECONDS * 4 // 70) + 10
+        for _round in range(max_rounds):
             self._cycle(now, woken)
             wake_alerts = [
                 (a, k) for a, k in alerts if a[2] == "wake_no_ack"]
