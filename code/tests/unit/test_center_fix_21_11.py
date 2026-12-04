@@ -26,18 +26,31 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "muse-side"))
 sys.path.insert(0, str(REPO_ROOT))
-RUNTIME_OPS = Path("/home/hatch/workspace/multibot-runtime/ops")
+RUNTIME_OPS = REPO_ROOT.parent / "multibot-runtime" / "ops"
 sys.path.insert(0, str(RUNTIME_OPS))
-HOOK_DEF = Path("/home/hatch/hooks/definitions/multibot-incoming.json")
-HOOK_SCRIPT = Path("/home/hatch/hooks/scripts/multibot_incoming.sh")
+HOOK_DEF = Path.home() / "hooks" / "definitions" / "multibot-incoming.json"
+HOOK_SCRIPT = Path.home() / "hooks" / "scripts" / "multibot_incoming.sh"
 
-import center_claims  # noqa: E402
-import center_dispatcher  # noqa: E402
-import center_fetcher  # noqa: E402
-import center_outbox  # noqa: E402
-import center_plan_cycle  # noqa: E402
-import fetcher  # noqa: E402
-from muse_common import now_epoch  # noqa: E402
+
+_IMPORT_ERROR = None
+try:
+    import center_claims  # noqa: E402
+    import center_dispatcher  # noqa: E402
+    import center_fetcher  # noqa: E402
+    import center_outbox  # noqa: E402
+    import center_plan_cycle  # noqa: E402
+    import fetcher  # noqa: E402
+    from muse_common import now_epoch  # noqa: E402
+except ImportError as _exc:  # cay dich thieu module muse-side/ops
+    _IMPORT_ERROR = _exc
+
+
+def setUpModule():
+    if _IMPORT_ERROR is not None:
+        raise unittest.SkipTest(
+            "pham vi cay dich khong co module muse-side/ops: %s"
+            % _IMPORT_ERROR)
+
 
 ACCOUNT = "muse-chinh"
 OTHERS = ["muse-1996", "muse-1992-a", "muse-phu"]

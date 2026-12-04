@@ -853,6 +853,9 @@ class TestQOldReplaced(unittest.TestCase):
             "SPEC TT11": DESIGN_ROOT / "SPEC-TRUNG-TAM.md",
         }
         for label, path in docs.items():
+            if not path.exists():
+                self.skipTest(
+                    "cay dich khong co tai lieu thiet ke: %s" % path)
             text = path.read_text(encoding="utf-8")
             # Câu quyết cũ chỉ còn trong câu ghi "quyết cũ ... bị
             # thay" — không còn là chỉ dẫn hiện hành.

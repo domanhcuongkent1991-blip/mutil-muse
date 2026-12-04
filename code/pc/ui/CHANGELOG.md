@@ -16,6 +16,14 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.2.1 — 04/12/2026
+
+- Chuyến dọn test phạm vi PC: test cũ trỏ đường máy phía Muse
+  chuyển sang đường tương đối và bỏ qua có lý do khi cây đích
+  thiếu module/file phụ thuộc; assertion sweep của test cải tiến
+  suy ra từ hằng số dispatcher hiện hành. Không đổi hành vi
+  đang chạy. Nền code trước chuyến: `releases` `5f85244a…`.
+
 ## 1.2.0 — 04/12/2026
 
 - Bậc 0 mở rộng hệ thống (chuẩn bị cho 10 tài khoản, 10 bot
