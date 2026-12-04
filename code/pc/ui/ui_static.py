@@ -390,10 +390,20 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 }
 /* Ten chinh thuc tren thanh tren (04/12/2026): chi chu, khong
    nut bam; dat truoc tieu de trang, xuong dong theo flex-wrap
-   cua topbar o man hep nen khong tran ngang. */
+   cua topbar o man hep nen khong tran ngang. Ban 1.2.2: kem so
+   phien ban ngay tren thanh tren de dien thoai cung thay; chu
+   khong xuong dong giua ten va phien ban, man hep thi thu nho
+   chu thay vi cat. */
 .topbar-brand {
   font-size: 20px; font-weight: 700; color: var(--text);
-  flex: 0 1 auto;
+  flex: 0 0 auto; white-space: nowrap;
+}
+.topbar-version {
+  font-size: 0.78em; font-weight: 500; color: var(--text);
+}
+@media (max-width: 480px) {
+  .topbar-brand { font-size: 16px; }
+  .topbar-title { font-size: 16px; }
 }
 /* Nut thu/mo thanh ben (GD1): 44x44 o dau thanh tren, vi tri co
    dinh; an o tablet (luon dang bieu tuong) va mobile (thanh day). */

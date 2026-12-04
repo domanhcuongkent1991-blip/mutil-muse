@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.2.2"
 
 
 def _browser_title(title):
@@ -220,7 +220,8 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         topbar = (
             '<div class="topbar">'
             "%s"
-            '<span class="topbar-brand">%s</span>'
+            '<span class="topbar-brand">%s '
+            '<span class="topbar-version">· %s</span></span>'
             '<span class="topbar-title">%s</span>'
             '<span class="fresh" id="data-freshness"></span>'
             '<span class="fresh is-hidden" id="stale-warning">'
@@ -232,8 +233,8 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
             "%s"
             '<button class="small" type="submit">Đăng xuất</button>'
             "</form></div>"
-        ) % (sidebar_toggle, esc(APP_NAME), esc(title), theme_toggle,
-             csrf_input)
+        ) % (sidebar_toggle, esc(APP_NAME), esc(APP_VERSION),
+             esc(title), theme_toggle, csrf_input)
         if "has-tabs" not in body_class.split():
             sidebar = sidebar_nav_html(active_nav)
     classes = body_class
