@@ -657,6 +657,12 @@ def _fetch_one_bot(root, bot_id, config, log_fn, alert_fn):
         accounting.increment_zalo_counter(
             root, bot_id, "received", amount=received_count
         )
+        # (Bac 0 mo rong, 04/12/2026) Canh bao quota 80% (da dung
+        # hoac du phong cuoi thang) 1 lan/thang qua alert_fn.
+        quota_detail = accounting.claim_quota_warning_detail(
+            root, bot_id)
+        if quota_detail is not None:
+            alert_fn("zalo_quota_warning", bot_id, quota_detail)
     _sync_config_and_health(opener, root, bot_id, config, log_fn,
                             account_label)
     # NS-02 (T3m): keo yeu cau gui lai thu chet sau khi keo queue

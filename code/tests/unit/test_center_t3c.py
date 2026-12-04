@@ -1100,7 +1100,7 @@ class TestOutboxRoom(T3cMuseFixture):
         row = {"kind": "hoi", "msg_id": "m-cccccccc3011",
                "to_account": None, "task_id": None, "body": "tra loi",
                "file_id": None, "room": "dm:muse-phu"}
-        status, body, error = center_outbox._post_row(
+        status, body, error, _retry_after = center_outbox._post_row(
             None, config, row, fake_http)
         self.assertEqual(status, 200)
         self.assertEqual(captured["room"], "dm:muse-phu")

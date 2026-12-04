@@ -3198,7 +3198,7 @@ def bot_counters(root, bot_id, now=None, fetch_state=None):
 
 
 def quota_estimate_from_counters(counters, platform,
-                                 warn_fraction=None):
+                                 warn_fraction=None, now=None):
     """Ước lượng quota Zalo từ đếm cục bộ; bot không phải Zalo -> None.
 
     ``warn_fraction``: ngưỡng cảnh báo quota (mặc định hằng số
@@ -3221,12 +3221,31 @@ def quota_estimate_from_counters(counters, platform,
             or not QUOTA_WARN_FRACTION_MIN <= warn_fraction \
             <= QUOTA_WARN_FRACTION_MAX:
         warn_fraction = QUOTA_WARN_FRACTION
+    # (Bac 0 mo rong, 04/12/2026) Du phong cuoi thang theo toc do
+    # dot hien tai (SUY LUAN, cung cong thuc phia Muse): biet sap
+    # het quota truoc khi cham tran. now=None -> khong du phong.
+    projected = None
+    warn_projected = False
+    if isinstance(now, (int, float)) and not isinstance(now, bool):
+        import calendar as _calendar
+
+        local = datetime.fromtimestamp(now).astimezone()
+        days_in_month = _calendar.monthrange(
+            local.year, local.month)[1]
+        elapsed_days = (local.day - 1) + (
+            local.hour * 3600 + local.minute * 60
+            + local.second) / 86400.0
+        projected = round(
+            used * days_in_month / max(elapsed_days, 1.0))
+        warn_projected = projected >= ZALO_MONTHLY_QUOTA * warn_fraction
     return {
         "used": used,
         "limit": ZALO_MONTHLY_QUOTA,
         "pct": (used * 100 // ZALO_MONTHLY_QUOTA
                 if ZALO_MONTHLY_QUOTA else 0),
         "warn": used >= ZALO_MONTHLY_QUOTA * warn_fraction,
+        "projected": projected,
+        "warn_projected": warn_projected,
     }
 
 
@@ -3236,7 +3255,8 @@ def quota_estimate(root, bot_id, platform, now=None, warn_fraction=None):
         warn_fraction = load_alert_settings(root)
     return quota_estimate_from_counters(
         bot_counters(root, bot_id, now=now), platform,
-        warn_fraction=warn_fraction)
+        warn_fraction=warn_fraction,
+        now=now if now is not None else now_epoch())
 
 
 def count_stats(root, bot_ids, now=None, platforms=None):
@@ -3393,7 +3413,8 @@ def bot_summary(root, bot_id, entry, now=None, unit_state="unknown",
         "week_sent": counters["week_sent"],
         "week_dead": counters["week_dead"],
         "quota": quota_estimate_from_counters(
-            counters, platform, warn_fraction=quota_warn_fraction),
+            counters, platform, warn_fraction=quota_warn_fraction,
+            now=now),
     }
     summary["alerts"] = compute_alerts(summary, now)
     return summary

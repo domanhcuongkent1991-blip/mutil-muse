@@ -502,6 +502,17 @@ class Sender:
                         accounting.increment_zalo_counter(
                             self.root, bot_id, "sent"
                         )
+                        # (Bac 0 mo rong, 04/12/2026) Noi canh bao
+                        # quota vao duong chay that: cham 80% han
+                        # (da dung hoac du phong cuoi thang) thi
+                        # bao 1 lan/thang qua alert_fn.
+                        quota_detail = \
+                            accounting.claim_quota_warning_detail(
+                                self.root, bot_id)
+                        if quota_detail is not None:
+                            self.alert(
+                                "zalo_quota_warning", bot_id,
+                                quota_detail)
                     return {
                         "status": "sent",
                         "delivery_id": delivery_id,

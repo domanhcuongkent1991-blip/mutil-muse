@@ -81,7 +81,14 @@ def create_child_task(config, parent_code, title, body, assignee,
         payload["parent_task_id"] = parent_task_id
     backoff = BACKOFF_START_SECONDS
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        status, response, _error = post_fn(config, payload)
+        result = post_fn(config, payload)
+        # _http_post tra 4 gia tri (kem Retry-After) tu ban 1.2.0;
+        # post_fn tiem cua test cu tra 3 gia tri van dung duoc.
+        if isinstance(result, tuple) and len(result) == 4:
+            status, response, _error, retry_after = result
+        else:
+            status, response, _error = result
+            retry_after = None
         if status == 200 and isinstance(response, dict) \
                 and response.get("task_id"):
             return {
@@ -91,8 +98,13 @@ def create_child_task(config, parent_code, title, body, assignee,
             }
         if status == 429 or status >= 500 or status == 0:
             if attempt < MAX_ATTEMPTS:
-                sleep_fn(backoff)
-                backoff = min(backoff * 2, BACKOFF_MAX_SECONDS)
+                if status == 429 and isinstance(retry_after, (int, float)) \
+                        and not isinstance(retry_after, bool) \
+                        and retry_after > 0:
+                    sleep_fn(min(float(retry_after), BACKOFF_MAX_SECONDS))
+                else:
+                    sleep_fn(backoff)
+                    backoff = min(backoff * 2, BACKOFF_MAX_SECONDS)
             continue
         raise RuntimeError(
             "hub tra %s khi tao viec con cho %s" % (status, assignee))
