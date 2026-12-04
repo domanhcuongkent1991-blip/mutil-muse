@@ -39,6 +39,26 @@ from pc.ui.ui_store import (
     summary_dual_fetch_hidden,
 )
 
+# Tên chính thức và phiên bản hiện tại của app (chủ nhân duyệt
+# 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
+# hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
+APP_NAME = "Mutil Agent"
+APP_VERSION = "1.0.0"
+
+
+def _browser_title(title):
+    """Tiêu đề trình duyệt: "<trang> — Mutil Agent".
+
+    Trang đã chứa tên app trong tiêu đề thì giữ nguyên để không
+    lặp tên hai lần; tiêu đề trống thì chỉ hiện tên app."""
+    text = str(title or "").strip()
+    if not text:
+        return APP_NAME
+    if APP_NAME in text:
+        return text
+    return "%s — %s" % (text, APP_NAME)
+
+
 # Tên ngắn 10 mốc của luồng chuyển bot (doc 08 §6 / doc 09 §4.3).
 TRANSFER_STEP_TITLES = (
     "Chuẩn bị",
@@ -200,6 +220,7 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         topbar = (
             '<div class="topbar">'
             "%s"
+            '<span class="topbar-brand">%s</span>'
             '<span class="topbar-title">%s</span>'
             '<span class="fresh" id="data-freshness"></span>'
             '<span class="fresh is-hidden" id="stale-warning">'
@@ -211,7 +232,8 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
             "%s"
             '<button class="small" type="submit">Đăng xuất</button>'
             "</form></div>"
-        ) % (sidebar_toggle, esc(title), theme_toggle, csrf_input)
+        ) % (sidebar_toggle, esc(APP_NAME), esc(title), theme_toggle,
+             csrf_input)
         if "has-tabs" not in body_class.split():
             sidebar = sidebar_nav_html(active_nav)
     classes = body_class
@@ -234,7 +256,8 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         "<link rel=\"stylesheet\" href=\"/static/app.css\">\n"
         "<script src=\"/static/app.js\" defer></script>\n"
         "</head>\n<body%s>\n%s\n%s\n%s\n</body>\n</html>"
-        % (esc(data_theme), esc(title), body_attr, sidebar, topbar, body)
+        % (esc(data_theme), esc(_browser_title(title)), body_attr,
+           sidebar, topbar, body)
     )
 
 
@@ -265,6 +288,7 @@ def login_page_html(error=None, login_csrf=""):
         err = '<div class="field-error">%s</div>' % esc(error)
     body = (
         '<main class="gd6-login"><section class="login-card">'
+        '<p class="login-brand">%s</p>'
         "<h1>Đăng nhập</h1>"
         "<p>Nhập mật khẩu giao diện quản lý bot. Mật khẩu do chủ nhân "
         "đặt trên máy tính, không có mật khẩu mặc định.</p>"
@@ -280,8 +304,8 @@ def login_page_html(error=None, login_csrf=""):
         "<p class=\"hint\">Quá 5 lần sai trong 15 phút sẽ bị khóa thử "
         "tạm thời.</p>"
         "</section></main>"
-    ) % (err, esc(login_csrf))
-    return layout("Đăng nhập — Bot của tôi", body, show_topbar=False)
+    ) % (esc(APP_NAME), err, esc(login_csrf))
+    return layout("Đăng nhập", body, show_topbar=False)
 
 
 def simple_page_html(title, body_html, csrf_token=None):
@@ -3935,15 +3959,21 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<a href="#nhom-dong-bo">6. Đồng bộ</a> · '
         '<a href="#nhom-link-chung">7. Link chung</a></p>'
     )
+    # Phien ban hien tai o cuoi trang Cai dat (04/12/2026): chi
+    # hien thi, khong co o sua; doi phien ban bang code + nhat ky
+    # pc/ui/CHANGELOG.md moi chuyen cap nhat.
+    version_footer = (
+        '<p class="app-version">%s · Phiên bản %s</p>'
+        % (esc(APP_NAME), esc(APP_VERSION)))
     body = (
         '<div class="gd4-page gd4-settings-page">'
         "<h1>Cài đặt chung</h1>"
         '<p><a class="settings-back-link" href="/">'
         "← Về màn hình chính</a></p>"
-        "%s%s%s%s%s%s%s%s"
+        "%s%s%s%s%s%s%s%s%s"
         "</div>"
     ) % (toc, prune_group, file_group, overdue_group, alerts_group,
-         interface_group, sync_group, link_chung_group)
+         interface_group, sync_group, link_chung_group, version_footer)
     return layout("Cài đặt chung", body, csrf_token=csrf_token,
                   theme=theme, active_nav="settings")
 
