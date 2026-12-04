@@ -270,7 +270,7 @@ def _html_open_tag(appearance):
         'data-accent="%s" data-bg="%s" data-bg-overlay="%s" '
         'data-font="%s" data-font-family="%s" '
         'data-font-weight="%s" data-line-height="%s" '
-        'data-density="%s" data-radius="%s" data-glass="%s" '
+        'data-density="%s" data-radius="%s" '
         'data-sidebar="%s">'
         % (ui_pages.ui_data_theme(appearance.get("theme")),
            appearance.get("accent", "tim"),
@@ -282,7 +282,6 @@ def _html_open_tag(appearance):
            appearance.get("line-height", "vua"),
            appearance.get("density", "thoang"),
            appearance.get("radius", "vua"),
-           appearance.get("glass", "vua"),
            appearance.get("sidebar", "open"))
     ).encode("ascii")
 
@@ -4272,7 +4271,6 @@ class UiApp:
                     "line-height": request.form_value("line-height"),
                     "density": request.form_value("density"),
                     "radius": request.form_value("radius"),
-                    "glass": request.form_value("glass"),
                     "sidebar": request.form_value("sidebar"),
                     "draft": request.form_value("draft"),
                     "draft_copied": request.form_value("draft_copied"),

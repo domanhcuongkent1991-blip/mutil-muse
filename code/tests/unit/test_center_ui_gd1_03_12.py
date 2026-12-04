@@ -192,7 +192,9 @@ class TestAppearanceStore(unittest.TestCase):
         appearance = ui_store.load_ui_appearance(self.root)
         self.assertEqual(appearance["theme"], "system")
         self.assertEqual(appearance["accent"], "tim")
-        self.assertEqual(appearance["glass"], "nhe")
+        # Khóa mức kính đã bỏ 04/12/2026: giá trị cũ trên đĩa
+        # bị bỏ qua, không còn trong appearance.
+        self.assertNotIn("glass", appearance)
 
     def test_reset_appearance_keeps_theme_and_sidebar(self):
         ui_store.set_ui_theme(self.root, "system")
@@ -219,26 +221,26 @@ class TestAppearanceHandler(Gd1Fixture):
         resp = self.post_prefs(cookie, csrf, {
             "action": "set-appearance", "accent": "xanh-duong",
             "bg": "be-am", "font-size": "lon", "density": "gon",
-            "radius": "tron", "glass": "nhe", "next": "/"})
+            "radius": "tron", "next": "/"})
         self.assertEqual(resp.status, 302)
         appearance = ui_store.load_ui_appearance(self.root)
         self.assertEqual(appearance["accent"], "xanh-duong")
         self.assertEqual(appearance["bg"], "be-am")
         audits = [e for e in self.audit_entries()
                   if e["action"] == "ui-prefs-appearance"]
-        self.assertEqual(len(audits), 6)
+        self.assertEqual(len(audits), 5)
 
     def test_set_appearance_strange_value_400_no_write(self):
         cookie, csrf = self.login()
         resp = self.post_prefs(cookie, csrf, {
             "action": "set-appearance", "accent": "tim", "bg": "none",
-            "font-size": "vua", "density": "thoang", "radius": "vua",
-            "glass": "sieu-mo", "next": "/"})
+            "font-size": "vua", "density": "thoang", "radius": "meo",
+            "next": "/"})
         self.assertEqual(resp.status, 400)
         self.assertFalse(self.prefs_path().exists()
-                         and b"sieu-mo" in self.prefs_path().read_bytes())
+                         and b"meo" in self.prefs_path().read_bytes())
         self.assertEqual(
-            ui_store.load_ui_appearance(self.root)["glass"], "vua")
+            ui_store.load_ui_appearance(self.root)["radius"], "vua")
 
     def test_set_appearance_missing_field_400(self):
         cookie, csrf = self.login()
@@ -286,12 +288,13 @@ class TestAppearanceHandler(Gd1Fixture):
         self.post_prefs(cookie, csrf, {
             "action": "set-appearance", "accent": "hong-dam",
             "bg": "tim-khoi", "font-size": "nho", "density": "gon",
-            "radius": "vuong", "glass": "dac", "next": "/"})
+            "radius": "vuong", "next": "/"})
         html = self.get("/", cookie).body.decode()
         for attr in ('data-accent="hong-dam"', 'data-bg="tim-khoi"',
                      'data-font="nho"', 'data-density="gon"',
-                     'data-radius="vuong"', 'data-glass="dac"'):
+                     'data-radius="vuong"'):
             self.assertIn(attr, html)
+        self.assertNotIn("data-glass", html)
 
     def test_draft_saved_on_sidebar_toggle(self):
         cookie, csrf = self.login()
@@ -431,8 +434,9 @@ class TestAppearanceCss(unittest.TestCase):
 
     def test_glass_and_scrim_tokens(self):
         self.assertIn("--scrim: rgba(255, 255, 255, 0.6)", APP_CSS)
-        self.assertIn('html[data-glass="dac"]', APP_CSS)
-        self.assertIn('html[data-glass="nhe"]', APP_CSS)
+        # Bộ chọn mức kính đã bỏ 04/12/2026: không còn selector
+        # theo mức kính, độ đặc phân lớp cố định.
+        self.assertNotIn("data-glass", APP_CSS)
         self.assertIn('url("/static/bg/be-am")', APP_CSS)
         self.assertIn("background: var(--scrim)", APP_CSS)
 
