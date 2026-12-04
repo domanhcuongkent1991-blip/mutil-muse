@@ -185,10 +185,10 @@ class TestB2ChatFormFull(UiFixDFixture):
         self.assertIn('type="checkbox" name="to_account"', form)
         self.assertNotIn('id="center-hoi-to"', form)
         self.assertNotIn("multiple", form)
-        # (GD3 03/12/2026) Them 1 hint "Enter gui · Shift+Enter
-        # xuong dong" -> 5 hint; cac hint cu giu nguyen.
-        self.assertEqual(form.count('<div class="hint'), 5)
-        self.assertIn("Enter gửi · Shift+Enter xuống dòng.", form)
+        # (1.1.1, 04/12/2026) Bo khoi ghi chu duoi o nhap: chi
+        # con 1 hint "Bam chon tung tai khoan".
+        self.assertEqual(form.count('<div class="hint'), 1)
+        self.assertNotIn("Enter gửi · Shift+Enter xuống dòng.", form)
         self.assertNotIn("center-form-toggle", html)
         self.assertNotIn("center-chat-form--compact", html)
 

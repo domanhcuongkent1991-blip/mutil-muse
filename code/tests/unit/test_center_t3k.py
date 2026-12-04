@@ -626,8 +626,9 @@ class TestDarkFlat(unittest.TestCase):
         # muc "dac" tat blur; bong bong/the/form/bang khong blur.)
         self.assertIn("backdrop-filter: blur(var(--glass-blur))",
                       APP_CSS)
-        self.assertIn('html[data-glass="dac"] { --glass-bg: '
-                      'var(--surface); --glass-blur: 0px; }', APP_CSS)
+        # (1.1.0, 04/12/2026) Bo chon muc kinh da bo: khong con
+        # token theo data-glass, blur co dinh qua --glass-blur.
+        self.assertNotIn("data-glass", APP_CSS)
         for selector in (".msg", ".card", ".center-chat-form"):
             block = re.search(re.escape(selector) + r"\s*\{([^}]*)\}",
                               APP_CSS)

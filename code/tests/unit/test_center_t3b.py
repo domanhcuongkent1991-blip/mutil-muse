@@ -784,7 +784,7 @@ class TestUiChatBubbles(T3bUiFixture):
         # Form multipart + ô file + cảnh báo secret + nút Gửi.
         self.assertIn('enctype="multipart/form-data"', html)
         self.assertIn('name="file"', html)
-        self.assertIn("Đừng tải lên file chứa mật khẩu/mã bí mật", html)
+        self.assertNotIn("Đừng tải lên file chứa mật khẩu/mã bí mật", html)
         self.assertIn(">Gửi</button>", html)
         # Textarea KHÔNG required: chỉ có file cũng gửi được.
         form_html = html[form_pos:html.index("</form>", form_pos)]
@@ -931,11 +931,11 @@ class TestUiSendFile(T3bUiFixture):
         self.assertIn("quá 200 MB", resp.body.decode())
         self.assertEqual(self.center.read_events(), [])
 
-    def test_center_chat_form_shows_200mb_hint(self):
+    def test_center_chat_form_no_longer_shows_200mb_hint(self):
         session_cookie, _ = self.login()
         resp = self.get("/", session_cookie, query={"tab": ["chat"]})
         self.assertEqual(resp.status, 200)
-        self.assertIn("Tối đa 200 MB/file", resp.body.decode())
+        self.assertNotIn("Tối đa 200 MB/file", resp.body.decode())
 
     def test_send_file_store_full_rejected_with_warning(self):
         session_cookie, csrf = self.login()

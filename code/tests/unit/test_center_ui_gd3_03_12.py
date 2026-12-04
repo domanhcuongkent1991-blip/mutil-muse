@@ -287,9 +287,9 @@ class TestChatTabGd3(unittest.TestCase):
         self.assertIn('class="center-chat-form"', html)
         self.assertIn("Gửi cho:", html)
         self.assertIn('name="to_account" value="muse-chinh"', html)
-        self.assertIn("Enter gửi · Shift+Enter xuống dòng.", html)
+        self.assertNotIn("Enter gửi · Shift+Enter xuống dòng.", html)
         self.assertIn("nháp dở", html)
-        self.assertIn("Đổi phòng sẽ mất file đã chọn", html)
+        self.assertNotIn("Đổi phòng sẽ mất file đã chọn", html)
         self.assertNotIn('style="', html)
 
     def test_all_23_contract_ids_in_source(self):

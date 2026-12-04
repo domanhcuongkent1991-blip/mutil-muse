@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 
 def _browser_title(title):
@@ -2838,13 +2838,6 @@ def center_chat_form_html(csrf_token, room="chung", draft="",
         '<input type="file" id="center-hoi-file" name="file">'
         '<button class="primary-action" type="submit">Gửi</button>'
         "</div>"
-        '<div class="hint">Enter gửi · Shift+Enter xuống dòng.</div>'
-        '<div class="hint hint--mobile-hide">Chỉ gửi tin hỏi (hoi). '
-        "Không gửi giao việc hay báo cáo thay tài khoản (F18).</div>"
-        '<div class="hint">Đừng tải lên file chứa mật khẩu/mã bí mật. '
-        "Tối đa 200 MB/file.</div>"
-        '<div class="hint hint--mobile-hide">Đổi phòng sẽ mất file đã '
-        'chọn, chỉ giữ lại chữ đã gõ.</div>'
         "</form>"
     ) % (esc(csrf_token), esc(room), esc(client_key), esc(draft),
          checks)
