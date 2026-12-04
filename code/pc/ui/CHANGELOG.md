@@ -16,6 +16,16 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.2.2 — 04/12/2026
+
+- Thanh trên hiện "Mutil Agent · <phiên bản>" ở mọi màn hình,
+  kể cả điện thoại khoảng 390px (chủ nhân xem trên điện thoại
+  không thấy tên và phiên bản trên dashboard vì phiên bản chỉ
+  ở cuối trang Cài đặt); chữ thu nhỏ ở màn hẹp thay vì bị cắt,
+  nút bấm xuống dòng theo flex-wrap nên không bị che. Dòng
+  phiên bản cuối trang Cài đặt giữ nguyên. Nền code trước
+  chuyến: `releases` `700f7400…`.
+
 ## 1.2.1 — 04/12/2026
 
 - Chuyến dọn test phạm vi PC: test cũ trỏ đường máy phía Muse
