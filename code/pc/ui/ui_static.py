@@ -296,6 +296,13 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 .topbar-title {
   font-size: 20px; font-weight: 500; margin: 0; flex: 0 1 auto;
 }
+/* Ten chinh thuc tren thanh tren (04/12/2026): chi chu, khong
+   nut bam; dat truoc tieu de trang, xuong dong theo flex-wrap
+   cua topbar o man hep nen khong tran ngang. */
+.topbar-brand {
+  font-size: 20px; font-weight: 700; color: var(--text);
+  flex: 0 1 auto;
+}
 /* Nut thu/mo thanh ben (GD1): 44x44 o dau thanh tren, vi tri co
    dinh; an o tablet (luon dang bieu tuong) va mobile (thanh day). */
 .sidebar-toggle { display: inline-flex; margin: 0; }
@@ -1683,6 +1690,11 @@ html[data-bg]:not([data-bg="none"]) .center-chat-section .center-oldest-line {
 .appearance-glass-sample--dac { background: var(--surface); }
 .settings-table-wrap { overflow-x: auto; }
 .settings-table-wrap table { min-width: 480px; }
+/* Dong phien ban cuoi trang Cai dat (04/12/2026): chu phu,
+   khong phai o sua. */
+.app-version {
+  color: var(--gray); font-size: var(--fs-meta); margin: 24px 0 8px;
+}
 @media (max-width: 720px) {
   .appearance-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1818,6 +1830,10 @@ html[data-bg]:not([data-bg="none"]) .center-chat-section .center-oldest-line {
   border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
   padding: var(--pad-card); width: 100%; max-width: 440px;
   min-width: 0;
+}
+.login-brand {
+  margin: 0 0 8px; font-size: 22px; font-weight: 700;
+  color: var(--text);
 }
 .login-card h1 { margin-top: 0; }
 .login-card input[type="password"] { min-height: 48px; }
