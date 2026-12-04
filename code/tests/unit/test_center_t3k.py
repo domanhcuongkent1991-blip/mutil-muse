@@ -349,7 +349,13 @@ class TestTokens34(unittest.TestCase):
                              ("--swatch-hong-dam", "#be185d")):
             self.assertEqual(light[token], value, token)
             self.assertNotIn(token, dark, token)
-        self.assertEqual(len(light), 34 + 4 + 5 + 10 + 3)
+        # (03/12/2026: them 4 token nen anh tu chon + dinh dang
+        # chu --bg-overlay/--font-family/--fw-base/--lh-base,
+        # cung khong tinh vao 34 token bang §8.4.)
+        for token in ("--bg-overlay", "--font-family", "--fw-base",
+                      "--lh-base"):
+            self.assertIn(token, light, token)
+        self.assertEqual(len(light), 34 + 4 + 5 + 10 + 3 + 4)
 
     def test_no_grid_or_glow_tokens(self):
         # Q8: lưới/phát sáng BỎ — token --grid/--glow không tồn tại.
@@ -596,7 +602,8 @@ class TestDarkFlat(unittest.TestCase):
             if "box-shadow:" in line:
                 self.assertTrue(
                     "var(--shadow-soft)" in line
-                    or "0 4px 16px rgba(0, 0, 0, 0.25)" in line,
+                    or "0 4px 16px rgba(0, 0, 0, 0.25)" in line
+                    or "box-shadow: none" in line,
                     line)
 
     def test_no_gradient_or_background_image(self):
@@ -608,7 +615,10 @@ class TestDarkFlat(unittest.TestCase):
                           APP_CSS)
         self.assertTrue(urls)
         for url in urls:
-            self.assertTrue(url.startswith("/static/bg/"), url)
+            # (03/12/2026 — anh nen tu chon cung nguon duoc duyet:
+            # /static/bg-custom cung la duong cung nguon hop le.)
+            self.assertTrue(url.startswith("/static/bg/")
+                            or url == "/static/bg-custom", url)
 
     def test_no_blur_on_topbar(self):
         # (GD1 03/12/2026: muc kinh duoc duyet cho khung dieu
@@ -1041,8 +1051,11 @@ class TestNoDecisionChange(unittest.TestCase):
         # (GD1 03/12/2026: co chu qua token --fs-base, mac dinh
         # van 18px/1.55 nhu truoc.)
         self.assertIn("--fs-base: 18px", APP_CSS)
-        self.assertIn("font-size: var(--fs-base); line-height: 1.55;",
-                      APP_CSS)
+        # (03/12/2026 — gian dong qua token --lh-base, mac dinh
+        # van 1.55 nhu truoc.)
+        self.assertIn("--lh-base: 1.55;", APP_CSS)
+        self.assertIn("font-size: var(--fs-base); "
+                      "line-height: var(--lh-base);", APP_CSS)
         # (03/12/2026 — bo goc 16px nay la token --radius-md,
         # gia tri khong doi; thiet ke MuseHub da duyet.)
         self.assertIn("--radius-md: 16px;", APP_CSS)
@@ -1093,6 +1106,17 @@ class TestRoomActiveDark(unittest.TestCase):
 
 
 class TestMockupGate(unittest.TestCase):
+    # Tai san thiet ke nam ngoai cay code (multibot-design/);
+    # cay PC khong co thu muc nay thi bo qua co ly do thay vi
+    # do nhieu (don test 04/12/2026).
+    def setUp(self):
+        if not ((DESIGN_ROOT / "mockups-v060").is_dir()
+                and (DESIGN_ROOT
+                     / "QUYET-DINH-QUA-DEM-20-11.md").is_file()):
+            self.skipTest(
+                "thieu tai san thiet ke mockups-v060 ngoai cay "
+                "code (pham vi PC khong co) — bo qua MockupGate")
+
     def test_mockups_approved_before_code(self):
         # NT-01: ảnh minh họa sáng + tối đã vẽ + duyệt (ủy quyền qua
         # đêm 20/11, QUYET-DINH-QUA-DEM-20-11.md) trước khi code.

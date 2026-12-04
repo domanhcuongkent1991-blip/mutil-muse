@@ -22,7 +22,14 @@ import delivery  # noqa: E402
 import reply_outbox  # noqa: E402
 import sender as sender_mod  # noqa: E402
 import sync_replies  # noqa: E402
-from fake_zalo_server import FakeZaloServer  # noqa: E402
+try:
+    from fake_zalo_server import FakeZaloServer  # noqa: E402
+except ImportError:
+    # Cay PC khong co simulators/ (pham vi khac) — bo qua co
+    # ly do thay vi loi nap module (don test 04/12/2026).
+    raise unittest.SkipTest(
+        "thieu simulators/fake_zalo_server.py trong cay nay "
+        "(pham vi PC khong co) — bo qua test may chu Zalo gia")
 from pc.sync_receiver import receiver_main as receiver  # noqa: E402
 
 TOKEN_A = "TEST_TOKEN_DUMMY_A"

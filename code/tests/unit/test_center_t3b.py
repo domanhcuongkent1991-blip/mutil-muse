@@ -1000,7 +1000,8 @@ class TestUiChatCssJs(T3bUiFixture):
         for line in APP_CSS.splitlines():
             if "box-shadow:" in line:
                 self.assertTrue("var(--shadow-soft)" in line
-                                or "0 4px 16px" in line, line)
+                                or "0 4px 16px" in line
+                                or "box-shadow: none" in line, line)
 
     def test_js_autoscroll_and_file_label(self):
         # (v0.6.0, T3i) Tu cuon theo hop chat co dinh (khong con

@@ -1072,6 +1072,9 @@ class TestVerifyTokenHelper(unittest.TestCase):
         import sys
         repo = Path(__file__).resolve().parents[2]
         sys.path.insert(0, str(repo / "simulators"))
+        if not (repo / "simulators" / "fake_zalo_server.py").is_file():
+            self.skipTest("thieu simulators/fake_zalo_server.py "
+                          "trong cay nay (pham vi PC khong co)")
         from fake_zalo_server import FakeZaloServer
         with FakeZaloServer() as zalo:
             token = zalo.tokens[0]
@@ -1088,6 +1091,10 @@ class TestVerifyTokenHelper(unittest.TestCase):
         import sys
         repo = Path(__file__).resolve().parents[2]
         sys.path.insert(0, str(repo / "simulators"))
+        if not (repo / "simulators"
+                / "fake_telegram_server.py").is_file():
+            self.skipTest("thieu simulators/fake_telegram_server.py "
+                          "trong cay nay (pham vi PC khong co)")
         from fake_telegram_server import FakeTelegramServer
         with FakeTelegramServer() as telegram:
             token = telegram.tokens[0]
@@ -1103,6 +1110,9 @@ class TestVerifyTokenHelper(unittest.TestCase):
         import sys
         repo = Path(__file__).resolve().parents[2]
         sys.path.insert(0, str(repo / "simulators"))
+        if not (repo / "simulators" / "fake_zalo_server.py").is_file():
+            self.skipTest("thieu simulators/fake_zalo_server.py "
+                          "trong cay nay (pham vi PC khong co)")
         from fake_zalo_server import FakeZaloServer
         with FakeZaloServer() as zalo:
             proc = self._run_helper("zalo", zalo.base_url, b"BADTOKEN\n")
@@ -1116,6 +1126,9 @@ class TestVerifyTokenHelper(unittest.TestCase):
         import sys
         repo = Path(__file__).resolve().parents[2]
         sys.path.insert(0, str(repo / "simulators"))
+        if not (repo / "simulators" / "fake_zalo_server.py").is_file():
+            self.skipTest("thieu simulators/fake_zalo_server.py "
+                          "trong cay nay (pham vi PC khong co)")
         from fake_zalo_server import FakeZaloServer
         with FakeZaloServer() as zalo:
             proc = self._run_helper("zalo", zalo.base_url, b"\n")
