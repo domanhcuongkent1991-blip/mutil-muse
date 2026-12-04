@@ -27,7 +27,7 @@ CHANGELOG = (Path(__file__).resolve().parents[2]
 class TestTenVaPhienBan(unittest.TestCase):
     def test_hang_ten_va_phien_ban(self):
         self.assertEqual(ui_pages.APP_NAME, "Mutil Agent")
-        self.assertEqual(ui_pages.APP_VERSION, "1.1.0")
+        self.assertEqual(ui_pages.APP_VERSION, "1.1.1")
 
     def test_tieu_de_trinh_duyet_co_ten_app(self):
         html = ui_pages.layout("Test", "<p>x</p>", csrf_token="tok")
@@ -57,7 +57,7 @@ class TestTenVaPhienBan(unittest.TestCase):
     def test_cuoi_trang_cai_dat_co_phien_ban(self):
         html = ui_pages.ui_settings_page_html({}, "tok")
         self.assertIn(
-            '<p class="app-version">Mutil Agent · Phiên bản 1.1.0</p>',
+            '<p class="app-version">Mutil Agent · Phiên bản 1.1.1</p>',
             html)
         # Dong phien ban nam sau nhom cuoi (Link chung).
         self.assertLess(html.index('id="nhom-link-chung"'),
@@ -81,6 +81,7 @@ class TestNhatKyPhienBan(unittest.TestCase):
         text = CHANGELOG.read_text(encoding="utf-8")
         self.assertIn("# Nhật ký phiên bản Mutil Agent", text)
         self.assertIn("## 1.0.0 — 04/12/2026", text)
+        self.assertIn("## 1.1.1 — 04/12/2026", text)
         self.assertIn("## 1.1.0 — 04/12/2026", text)
         self.assertIn("800107e2", text)
         self.assertIn("thay đổi lớn", text)

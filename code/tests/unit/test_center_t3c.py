@@ -973,10 +973,10 @@ class TestUiRooms(T3cUiFixture):
         self.assertNotIn("tin 05", body)
         self.assertIn('data-has-more="false"', body)
 
-    def test_form_has_room_note_about_losing_file(self):
+    def test_form_no_longer_has_room_note_about_losing_file(self):
         cookie, _csrf = self.login()
         resp = self.get("/", cookie, query={"tab": ["chat"]})
-        self.assertIn(
+        self.assertNotIn(
             "Đổi phòng sẽ mất file đã chọn, chỉ giữ lại chữ đã gõ."
             .encode("utf-8"), resp.body)
 

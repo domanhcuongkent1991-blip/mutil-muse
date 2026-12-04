@@ -16,6 +16,14 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.1.1 — 04/12/2026
+
+- Sửa giao diện Chat: bỏ khối ghi chú dưới ô nhập tin nhắn
+  (Enter gửi, chỉ gửi tin hỏi, cảnh báo file bí mật, đổi
+  phòng mất file) để vùng tin nhắn rộng và dễ nhìn hơn.
+- Nền code trước chuyến: commit `releases`
+  `fd2de08a9a8a90a5e05770359377487f08f8ef7a` (bản 1.1.0).
+
 ## 1.1.0 — 04/12/2026
 
 - Tính năng mới: kính mờ đen chữ trắng khi có phông nền ảnh.

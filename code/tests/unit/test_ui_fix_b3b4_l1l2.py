@@ -207,16 +207,16 @@ class TestL1MobileForm(UiFixDFixture):
         box = _css_block(APP_CSS, ".center-chat-box")
         self.assertIn("height: 65vh", box)
 
-    def test_form_has_two_mobile_hidden_hints(self):
-        # Dung 2 ghi chu phu an o mobile (F18 + doi phong), giu
-        # lai ghi chu cach chon nhieu + canh bao mat khau.
+    def test_form_has_no_mobile_hidden_hints(self):
+        # (1.1.1, 04/12/2026) Khoi ghi chu duoi o nhap da bo:
+        # khong con ghi chu an o mobile hay canh bao mat khau.
         # (Gop UI checkbox, 22/11) Ghi chu cach chon doi thanh
         # "Bấm chọn từng tài khoản" (khong con "giữ Ctrl").
         session_cookie, _ = self.login()
         html = self.get("/", session_cookie,
                         query={"tab": ["chat"]}).body.decode()
-        self.assertEqual(html.count("hint--mobile-hide"), 2)
-        self.assertIn("Đừng tải lên file chứa mật khẩu", html)
+        self.assertEqual(html.count("hint--mobile-hide"), 0)
+        self.assertNotIn("Đừng tải lên file chứa mật khẩu", html)
         self.assertIn("Bấm chọn từng tài khoản", html)
         self.assertNotIn("giữ Ctrl (Windows)", html)
 
