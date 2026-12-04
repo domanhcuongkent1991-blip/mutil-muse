@@ -16,6 +16,19 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.1.0 — 04/12/2026
+
+- Tính năng mới: kính mờ đen chữ trắng khi có phông nền ảnh.
+  Panel lớn trong hơn để hình nền nổi lên, thẻ/bong bóng/bảng
+  đậm hơn để chữ rõ; 3 mức kính Đặc/Vừa/Rõ trong Cài đặt ánh
+  xạ sang độ đặc của các lớp. Thanh trượt độ nổi giữ nguyên:
+  100% hình nền nổi hoàn toàn qua kính, lớp kính vẫn giữ độ
+  đen tối thiểu để chữ trắng đọc rõ. Độ mờ kính rất nhẹ
+  (panel tối đa 3px, thẻ 5px, bong bóng 8px) để hình nền
+  hiện rõ, nhận ra được hình qua kính.
+- Nền code trước chuyến: commit `releases`
+  `800107e27a1ea0e8d3a0aed63cbde5df14d62d77` (bản 1.0.0).
+
 ## 1.0.0 — 04/12/2026
 
 - Mốc gốc: đặt tên chính thức Mutil Agent; hiển thị tên ở thanh

@@ -166,6 +166,128 @@ html[data-theme="hades"][data-glass="nhe"] {
     --glass-bg: rgba(13, 21, 48, 0.88);
   }
 }
+/* Kinh mo den chu trang (04/12/2026, ban 1.1.0 — theo anh mau
+   chu nhan gui + chi dao lam mot the): khi co phong nen anh,
+   moi be mat kinh dung lop den mo + chu trang, phan lop theo
+   mat do chu: panel lon trong hon de hinh nen noi len, the/
+   bong bong/bang dam hon de chu ro. Do dac tung lop da do
+   tuong phan WCAG tren anh nen trang xau nhat o do noi 100%
+   (khong lop phu toan trang): chu chinh + chu phu deu >= 4,5:1
+   o ca 3 muc kinh; muc ro nhat giu san panel 0.57 + chu phu
+   #fbfdff de chu phu dat chuan. Do mo kinh rat nhe (panel
+   toi da 3px, the 5px, bong bong 8px — sua 04/12/2026 sau
+   phan hoi chu nhan: blur manh lam hinh nen thanh vet mo,
+   khong nhan ra hinh) de hinh nen hien ro qua kinh; lop anh
+   nen toan trang (body::before) khong co blur. Khi khong co
+   phong nen (data-bg="none") khoi nay
+   khong ap dung, giao dien giu mau theme nhu cu. Thanh truot
+   do noi giu nguyen nghia: 100% alpha phu 0, hinh nen noi
+   hoan toan qua kinh; lop kinh van giu do den toi thieu. */
+html[data-bg]:not([data-bg="none"]) {
+  --text: #ffffff; --gray: #fbfdff;
+  --border: rgba(255, 255, 255, 0.32); --page: #05080e;
+  --green: #a7f3d0; --green-bg: rgba(52, 211, 153, 0.16);
+  --yellow: #fde68a; --yellow-bg: rgba(245, 158, 11, 0.16);
+  --red: #fecaca; --red-bg: rgba(248, 113, 113, 0.16);
+  --gray-bg: rgba(242, 245, 250, 0.14);
+  --blue: #bfdbfe; --blue-bg: rgba(56, 189, 248, 0.16);
+  --purple: #ddd6fe; --purple-bg: rgba(167, 139, 250, 0.20);
+  --purple-bg-strong: rgba(167, 139, 250, 0.38);
+  --accent: #ddd6fe; --accent-ink: #0b1220;
+  --primary-bg: #7dd3fc; --primary-text: #082f49;
+  --secondary-bg: rgba(255, 255, 255, 0.14); --secondary-text: #ffffff;
+  --invert-bg: #ffffff; --invert-text: #0b1220;
+  --danger-text: #0b1220; --typing: #6ee7b7;
+  --shadow-soft: 0 2px 14px rgba(0, 0, 0, 0.35);
+  --glass-panel: rgba(6, 9, 16, 0.63);
+  --glass-card: rgba(6, 9, 16, 0.78);
+  --glass-bubble: rgba(6, 9, 16, 0.88);
+  --glass-bubble-owner: rgba(43, 32, 74, 0.88);
+  --glass-report: rgba(6, 9, 16, 0.92);
+  --glass-blur: 3px; --glass-blur-card: 5px;
+  --glass-blur-bubble: 8px; --glass-blur-report: 8px;
+  --glass-bg: var(--glass-panel);
+  --surface: var(--glass-card); --surface2: var(--glass-panel);
+  --msg-owner-bg: var(--glass-bubble-owner);
+  --msg-account-bg: var(--glass-bubble);
+}
+html[data-bg]:not([data-bg="none"])[data-accent="xanh-duong"] {
+  --accent: #bfdbfe;
+}
+html[data-bg]:not([data-bg="none"])[data-accent="xanh-ngoc"] {
+  --accent: #99f6e4;
+}
+html[data-bg]:not([data-bg="none"])[data-accent="hong-dam"] {
+  --accent: #fbcfe8;
+}
+html[data-bg]:not([data-bg="none"])[data-glass="dac"] {
+  --glass-panel: rgba(6, 9, 16, 0.96);
+  --glass-card: rgba(6, 9, 16, 0.97);
+  --glass-bubble: rgba(6, 9, 16, 0.98);
+  --glass-bubble-owner: rgba(43, 32, 74, 0.98);
+  --glass-report: rgba(6, 9, 16, 0.98);
+  --glass-blur: 0px; --glass-blur-card: 0px;
+  --glass-blur-bubble: 0px; --glass-blur-report: 0px;
+}
+html[data-bg]:not([data-bg="none"])[data-glass="nhe"] {
+  --glass-panel: rgba(6, 9, 16, 0.57);
+  --glass-card: rgba(6, 9, 16, 0.70);
+  --glass-bubble: rgba(6, 9, 16, 0.84);
+  --glass-bubble-owner: rgba(43, 32, 74, 0.84);
+  --glass-report: rgba(6, 9, 16, 0.90);
+  --glass-blur: 2px; --glass-blur-card: 4px;
+  --glass-blur-bubble: 6px; --glass-blur-report: 6px;
+}
+/* Lop the/bong bong/bao cao khi co nen: mo nen sau chu theo
+   tung lop (backdrop-filter tren file tinh cung nguon, CSP
+   giu nguyen); the bao cao dai + bang + form cai dat dung lop
+   dam nhat. Nut/huy hieu tren nen mau sang doi chu toi. */
+html[data-bg]:not([data-bg="none"]) .card,
+html[data-bg]:not([data-bg="none"]) .stat,
+html[data-bg]:not([data-bg="none"]) .msg,
+html[data-bg]:not([data-bg="none"]) .notice,
+html[data-bg]:not([data-bg="none"]) .task-head-card,
+html[data-bg]:not([data-bg="none"]) .task-body-card,
+html[data-bg]:not([data-bg="none"]) .person-card,
+html[data-bg]:not([data-bg="none"]) .history-card,
+html[data-bg]:not([data-bg="none"]) .shared-links,
+html[data-bg]:not([data-bg="none"]) .appearance-group,
+html[data-bg]:not([data-bg="none"]) .bot-detail-hero {
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(130%);
+}
+html[data-bg]:not([data-bg="none"]) .msg--owner,
+html[data-bg]:not([data-bg="none"]) .msg--account,
+html[data-bg]:not([data-bg="none"]) .center-file-chip {
+  -webkit-backdrop-filter: blur(var(--glass-blur-bubble)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur-bubble)) saturate(130%);
+}
+html[data-bg]:not([data-bg="none"]) .msg--report,
+html[data-bg]:not([data-bg="none"]) .settings-card,
+html[data-bg]:not([data-bg="none"]) .files-card,
+html[data-bg]:not([data-bg="none"]) .gd3-form-card {
+  background: var(--glass-report);
+  -webkit-backdrop-filter: blur(var(--glass-blur-report)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur-report)) saturate(130%);
+}
+html[data-bg]:not([data-bg="none"]) .tab.active[data-tab="chat"],
+html[data-bg]:not([data-bg="none"]) .side-link.is-active,
+html[data-bg]:not([data-bg="none"]) .bottom-link.is-active {
+  background: var(--glass-card);
+}
+html[data-bg]:not([data-bg="none"]) .tab .badge,
+html[data-bg]:not([data-bg="none"]) .side-link .badge,
+html[data-bg]:not([data-bg="none"]) .bottom-link .badge,
+html[data-bg]:not([data-bg="none"]) .tab.active[data-tab="alerts"],
+html[data-bg]:not([data-bg="none"]) .tab.active[data-tab="center"],
+html[data-bg]:not([data-bg="none"]) .plat {
+  color: #0b1220;
+}
+html[data-bg]:not([data-bg="none"])
+  .tab.active[data-tab="alerts"] .badge {
+  background: #0b1220; color: var(--red);
+}
+html[data-bg]:not([data-bg="none"]) .plat.zalo { color: #fff; }
 /* Nen anh preset (GD1): anh cung nguon /static/bg/<preset> (da mo
    san trong file) + scrim 60% bat buoc khi co nen; chu luon tren
    be mat dac/kinh dat chuan. */
@@ -993,12 +1115,20 @@ textarea { min-height: 90px; font-family: inherit; }
    khoanh trong .center-chat-section nen hop tinh trang chi
    tiet viec (.center-chat-box--static, ngoai section) giu dac. */
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-main {
-  background: transparent;
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-box {
   background: transparent;
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+}
+html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-rooms {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 10px;
 }
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-room-head,
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-sender-filter,
@@ -1688,6 +1818,17 @@ html[data-bg]:not([data-bg="none"]) .center-chat-section .center-oldest-line {
   background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
 }
 .appearance-glass-sample--dac { background: var(--surface); }
+/* Mau kinh trong Cai dat khi co nen (1.1.0): moi o mau hien
+   dung do dac cua muc do tren lop den mo. */
+html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--dac {
+  background: rgba(6, 9, 16, 0.96);
+}
+html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--vua {
+  background: rgba(6, 9, 16, 0.66);
+}
+html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--nhe {
+  background: rgba(6, 9, 16, 0.60);
+}
 .settings-table-wrap { overflow-x: auto; }
 .settings-table-wrap table { min-width: 480px; }
 /* Dong phien ban cuoi trang Cai dat (04/12/2026): chu phu,

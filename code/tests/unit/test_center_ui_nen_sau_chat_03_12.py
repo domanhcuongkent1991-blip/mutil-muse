@@ -75,17 +75,19 @@ def _contrast(fg_rgb, bg_rgb):
 
 class TestNenSauChatCss(unittest.TestCase):
     def test_chat_message_area_transparent_only_inside_section(self):
+        # Ban 1.1.0: cot chat la lop kinh panel den mo (nen noi
+        # qua kinh), hop tin trong suot tren lop panel do.
         main = _block(
             APP_CSS,
             'html[data-bg]:not([data-bg="none"]) '
             '.center-chat-section .center-chat-main')
-        self.assertIn("background: transparent", main)
+        self.assertIn("background: var(--glass-panel)", main)
+        self.assertIn("backdrop-filter: blur(var(--glass-blur))", main)
         box = _block(
             APP_CSS,
             'html[data-bg]:not([data-bg="none"]) '
             '.center-chat-section .center-chat-box')
         self.assertIn("background: transparent", box)
-        self.assertIn("backdrop-filter: blur(2px)", box)
         # Hop tinh trang chi tiet viec ngoai section giu dac:
         # quy tac goc van la var(--surface), khong co quy tac
         # trong suot nao nham thang .center-chat-box--static.
@@ -120,13 +122,13 @@ class TestNenSauChatCss(unittest.TestCase):
         self.assertIn("color: var(--text)", oldest)
 
     def test_bubbles_opaque_and_contrast_both_themes(self):
-        # Bong bong dung token dac (hex), khong rgba trong suot.
+        # Khong co nen: bong bong dung token dac (hex) nhu cu.
         self.assertIn("background: var(--surface)",
                       _block(APP_CSS, ".msg"))
         self.assertIn("background: var(--msg-owner-bg)", APP_CSS)
         self.assertIn("background: var(--msg-account-bg)", APP_CSS)
         self.assertIn("background: var(--surface)",
-                      _block(APP_CSS, ".center-file-chip"))
+                      _rule_after(APP_CSS, "\n.center-file-chip {"))
         light = _tokens(_block(APP_CSS, ":root"))
         dark = dict(light)
         dark.update(_tokens(_block(APP_CSS, 'html[data-theme="hades"]')))
@@ -145,6 +147,19 @@ class TestNenSauChatCss(unittest.TestCase):
                 _contrast(_hex_rgb(tokens["--accent"]),
                           _hex_rgb(tokens["--msg-owner-bg"])),
                 4.5, (name, "accent"))
+        # Co nen (ban 1.1.0): bong bong la kinh den mo; ghep lop
+        # kinh len anh nen trang xau nhat o do noi 100% (khong
+        # lop phu) van dat >= 4,5:1 cho chu chinh + chu phu.
+        glass = _tokens(_block(
+            APP_CSS, 'html[data-bg]:not([data-bg="none"])'))
+        for token in ("--glass-bubble", "--glass-bubble-owner"):
+            rgb, alpha = _rgba(glass[token])
+            bg = tuple(rgb[i] * alpha + 255 * (1 - alpha)
+                        for i in range(3))
+            for fg in ("--text", "--gray"):
+                self.assertGreaterEqual(
+                    _contrast(_hex_rgb(glass[fg]), bg), 4.5,
+                    (token, fg))
 
     def test_prominence_alpha_direction(self):
         # 100% do noi -> alpha phu 0 (nen hien hoan toan);
