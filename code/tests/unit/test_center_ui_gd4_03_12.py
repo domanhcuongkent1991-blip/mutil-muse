@@ -215,14 +215,14 @@ class TestAppearanceStoreGd4(unittest.TestCase):
             ui_store.set_ui_appearance_settings(self.root, {
                 "accent": "hong-dam", "bg": "dem-sau",
                 "font-size": "lon", "density": "gon",
-                "radius": "tron", "glass": "nhe"}, "system")
+                "radius": "tron"}, "system")
         self.assertEqual((old_theme, new_theme), ("dark", "system"))
         self.assertEqual(old["accent"], "tim")
         self.assertEqual(new["accent"], "hong-dam")
         appearance = ui_store.load_ui_appearance(self.root)
         self.assertEqual(appearance["theme"], "system")
         self.assertEqual(appearance["sidebar"], "rail")
-        self.assertEqual(appearance["glass"], "nhe")
+        self.assertNotIn("glass", appearance)
         self.assertTrue(ui_store.load_ui_prefs(self.root)["activity"])
         stored = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(stored["shared-links-state"], "open")
@@ -231,17 +231,17 @@ class TestAppearanceStoreGd4(unittest.TestCase):
     def test_settings_invalid_rejected_without_write(self):
         ui_store.set_ui_appearance_settings(self.root, {
             "accent": "xanh-ngoc", "bg": "be-am", "font-size": "nho",
-            "density": "gon", "radius": "vuong", "glass": "dac"},
+            "density": "gon", "radius": "vuong"},
             "dark")
         path = self.root / "ui-config" / "ui_prefs.json"
         before = path.read_bytes()
         valid = {
             "accent": "tim", "bg": "none", "font-size": "vua",
-            "density": "thoang", "radius": "vua", "glass": "vua"}
+            "density": "thoang", "radius": "vua"}
         with self.assertRaises(ValueError):
             ui_store.set_ui_appearance_settings(
                 self.root, valid, "hades")
-        bad_value = dict(valid, glass="sieu-mo")
+        bad_value = dict(valid, radius="meo")
         with self.assertRaises(ValueError):
             ui_store.set_ui_appearance_settings(
                 self.root, bad_value, "light")
@@ -311,7 +311,7 @@ class TestAppearanceHandlerGd4(Gd4Fixture):
             "action": "set-appearance", "theme": "system",
             "accent": "hong-dam", "bg": "dem-sau",
             "font-size": "lon", "density": "gon",
-            "radius": "tron", "glass": "nhe",
+            "radius": "tron",
             "next": "/settings#nhom-giao-dien"}
         form.update(overrides)
         return form
@@ -330,14 +330,14 @@ class TestAppearanceHandlerGd4(Gd4Fixture):
         self.assertEqual(appearance["font-size"], "lon")
         self.assertEqual(appearance["density"], "gon")
         self.assertEqual(appearance["radius"], "tron")
-        self.assertEqual(appearance["glass"], "nhe")
+        self.assertNotIn("glass", appearance)
         audits = self.audit_entries()
         self.assertEqual(
             len([e for e in audits
                  if e["action"] == "ui-prefs-theme"]), 1)
         self.assertEqual(
             len([e for e in audits
-                 if e["action"] == "ui-prefs-appearance"]), 6)
+                 if e["action"] == "ui-prefs-appearance"]), 5)
         html = self.get("/settings", cookie).body.decode()
         self.assertIn('name="theme" value="system" checked', html)
         self.assertIn('name="accent" value="hong-dam" checked', html)
@@ -361,11 +361,11 @@ class TestAppearanceHandlerGd4(Gd4Fixture):
         cookie, csrf = self.login()
         resp = self.post(
             "/api/ui-prefs", cookie, csrf,
-            self._appearance_form(theme="dark", glass="sieu-mo"))
+            self._appearance_form(theme="dark", radius="meo"))
         self.assertEqual(resp.status, 400)
         appearance = ui_store.load_ui_appearance(self.root)
         self.assertEqual(appearance["theme"], "light")
-        self.assertEqual(appearance["glass"], "vua")
+        self.assertEqual(appearance["radius"], "vua")
 
     def test_old_client_without_theme_still_works(self):
         cookie, csrf = self.login()
@@ -406,7 +406,7 @@ class TestSettingsPageGd4(unittest.TestCase):
             "appearance": {
                 "accent": "hong-dam", "bg": "dem-sau",
                 "font-size": "lon", "density": "gon",
-                "radius": "tron", "glass": "nhe", "sidebar": "rail"}}
+                "radius": "tron", "sidebar": "rail"}}
         kwargs.update(overrides)
         return ui_pages.ui_settings_page_html({}, "tok", **kwargs)
 
@@ -427,8 +427,7 @@ class TestSettingsPageGd4(unittest.TestCase):
                         "tim-khoi")),
                 ("font-size", ("nho", "vua", "lon")),
                 ("density", ("thoang", "gon")),
-                ("radius", ("vuong", "vua", "tron")),
-                ("glass", ("dac", "vua", "nhe"))):
+                ("radius", ("vuong", "vua", "tron"))):
             for value in values:
                 self.assertIn('name="%s" value="%s"' % (name, value),
                               html, (name, value))
@@ -438,8 +437,7 @@ class TestSettingsPageGd4(unittest.TestCase):
                 'name="bg" value="dem-sau" checked',
                 'name="font-size" value="lon" checked',
                 'name="density" value="gon" checked',
-                'name="radius" value="tron" checked',
-                'name="glass" value="nhe" checked'):
+                'name="radius" value="tron" checked'):
             self.assertIn(checked, html)
         self.assertIn("Lưu giao diện", html)
         self.assertIn("Về mặc định giao diện", html)
@@ -471,15 +469,14 @@ class TestSettingsPageGd4(unittest.TestCase):
     def test_invalid_appearance_falls_back_to_defaults(self):
         html = self._html(theme="gia-tri-la", appearance={
             "accent": "cam", "bg": "anh-la", "font-size": "sieu-lon",
-            "density": "chat", "radius": "meo", "glass": "trong"})
+            "density": "chat", "radius": "meo"})
         for checked in (
                 'name="theme" value="light" checked',
                 'name="accent" value="tim" checked',
                 'name="bg" value="none" checked',
                 'name="font-size" value="vua" checked',
                 'name="density" value="thoang" checked',
-                'name="radius" value="vua" checked',
-                'name="glass" value="vua" checked'):
+                'name="radius" value="vua" checked'):
             self.assertIn(checked, html)
 
 

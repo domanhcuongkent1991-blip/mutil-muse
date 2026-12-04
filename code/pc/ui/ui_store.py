@@ -665,7 +665,10 @@ UI_APPEARANCE_VALUES = {
     "line-height": ("gon", "vua", "thoang"),
     "density": ("thoang", "gon"),
     "radius": ("vuong", "vua", "tron"),
-    "glass": ("dac", "vua", "nhe"),
+    # Khóa "glass" (mức kính) đã bỏ 04/12/2026 theo chỉ đạo chủ
+    # nhân: chỉ giữ thanh trượt độ nổi phông nền. Giá trị kính
+    # đã lưu cũ nằm ngoài bảng này nên bị bỏ qua khi đọc (giữ
+    # nguyên trong extra khi ghi lại, không làm vỡ giao diện).
     "sidebar": ("open", "rail"),
 }
 UI_APPEARANCE_DEFAULTS = {
@@ -678,7 +681,6 @@ UI_APPEARANCE_DEFAULTS = {
     "line-height": "vua",
     "density": "thoang",
     "radius": "vua",
-    "glass": "vua",
     "sidebar": "open",
 }
 UI_APPEARANCE_KEYS = tuple(UI_APPEARANCE_VALUES)
@@ -687,12 +689,14 @@ UI_APPEARANCE_KEYS = tuple(UI_APPEARANCE_VALUES)
 UI_APPEARANCE_SETTING_KEYS = ("accent", "bg", "bg-overlay",
                               "font-size", "font-family",
                               "font-weight", "line-height",
-                              "density", "radius", "glass")
-# 6 khóa cài đặt gốc của GĐ4: client cũ không gửi 4 khóa bổ sung
-# 03/12/2026 vẫn lưu được (khóa bổ sung vắng mặt = giữ nguyên giá
-# trị hiện tại, như tiền lệ client cũ không gửi theme).
+                              "density", "radius")
+# 5 khóa cài đặt gốc của GĐ4: client cũ không gửi các khóa bổ
+# sung 03/12/2026 vẫn lưu được (khóa bổ sung vắng mặt = giữ
+# nguyên giá trị hiện tại, như tiền lệ client cũ không gửi
+# theme). Client cũ còn gửi "glass" thì handler bỏ qua khóa
+# đó (không nằm trong danh sách khóa cài đặt).
 UI_APPEARANCE_CORE_SETTING_KEYS = ("accent", "bg", "font-size",
-                                   "density", "radius", "glass")
+                                   "density", "radius")
 UI_APPEARANCE_EXTRA_SETTING_KEYS = tuple(
     key for key in UI_APPEARANCE_SETTING_KEYS
     if key not in UI_APPEARANCE_CORE_SETTING_KEYS)
@@ -1100,7 +1104,7 @@ def set_ui_appearance(root, values):
 def set_ui_appearance_settings(root, values, theme):
     """Ghi một lần lưu của mục Cài đặt giao diện (GĐ4).
 
-    ``values`` phải đủ 6 khóa gốc trong
+    ``values`` phải đủ 5 khóa gốc trong
     ``UI_APPEARANCE_CORE_SETTING_KEYS``; 4 khóa bổ sung 03/12/2026
     (``UI_APPEARANCE_EXTRA_SETTING_KEYS``) được phép vắng mặt
     (client cũ — khóa vắng giữ nguyên giá trị hiện tại) nhưng khóa

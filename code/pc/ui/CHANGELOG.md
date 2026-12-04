@@ -20,12 +20,13 @@ commit của chuyến chưa có lúc soạn file.
 
 - Tính năng mới: kính mờ đen chữ trắng khi có phông nền ảnh.
   Panel lớn trong hơn để hình nền nổi lên, thẻ/bong bóng/bảng
-  đậm hơn để chữ rõ; 3 mức kính Đặc/Vừa/Rõ trong Cài đặt ánh
-  xạ sang độ đặc của các lớp. Thanh trượt độ nổi giữ nguyên:
+  đậm hơn để chữ rõ; độ đặc phân lớp cố định, không còn bộ
+  chọn mức kính (chủ nhân bỏ 04/12/2026 — giá trị kính đã lưu
+  cũ bị bỏ qua). Thanh trượt độ nổi là chỗ chỉnh duy nhất:
   100% hình nền nổi hoàn toàn qua kính, lớp kính vẫn giữ độ
   đen tối thiểu để chữ trắng đọc rõ. Độ mờ kính rất nhẹ
-  (panel tối đa 3px, thẻ 5px, bong bóng 8px) để hình nền
-  hiện rõ, nhận ra được hình qua kính.
+  (panel 2px, thẻ 4px, bong bóng 6px) để hình nền hiện rõ,
+  nhận ra được hình qua kính.
 - Nền code trước chuyến: commit `releases`
   `800107e27a1ea0e8d3a0aed63cbde5df14d62d77` (bản 1.0.0).
 

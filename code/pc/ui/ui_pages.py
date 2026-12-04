@@ -136,7 +136,7 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
     Thẻ html còn mang thuộc tính giao diện mặc định (data-accent,
     data-bg, data-bg-overlay, data-font, data-font-family,
     data-font-weight, data-line-height, data-density, data-radius,
-    data-glass, data-sidebar); tầng response viết lại theo khóa đã
+    data-sidebar); tầng response viết lại theo khóa đã
     lưu phía máy chủ. Trang thiếu data-theme thì CSS mặc định về
     Superhuman (do :root là sáng) — lớp dự phòng, không phải
     đường chính.
@@ -248,7 +248,7 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         "data-font=\"vua\" data-font-family=\"mac-dinh\" "
         "data-font-weight=\"thuong\" data-line-height=\"vua\" "
         "data-density=\"thoang\" data-radius=\"vua\" "
-        "data-glass=\"vua\" data-sidebar=\"open\">\n<head>\n"
+        "data-sidebar=\"open\">\n<head>\n"
         "<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, "
         "initial-scale=1\">\n"
@@ -3787,16 +3787,6 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         _appearance_option(
             "radius", "tron", "Tròn", _swatch("radius-sample", "tron")),
     ))
-    glass_options = "".join((
-        _appearance_option(
-            "glass", "dac", "Đặc", _swatch("glass-sample", "dac"),
-            "Tắt mờ"),
-        _appearance_option(
-            "glass", "vua", "Vừa", _swatch("glass-sample", "vua"),
-            "Mặc định"),
-        _appearance_option(
-            "glass", "nhe", "Nhẹ", _swatch("glass-sample", "nhe")),
-    ))
     bg_custom_remove_form = ""
     if bg_custom:
         bg_custom_remove_form = (
@@ -3846,8 +3836,6 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="appearance-options">%s</div></fieldset>'
         '<fieldset class="appearance-group"><legend>Bo góc</legend>'
         '<div class="appearance-options">%s</div></fieldset>'
-        '<fieldset class="appearance-group"><legend>Mức kính</legend>'
-        '<div class="appearance-options">%s</div></fieldset>'
         '<div class="actions"><button class="primary-action" '
         'type="submit">Lưu giao diện</button></div>'
         "</form>"
@@ -3878,15 +3866,14 @@ def ui_settings_page_html(prefs, csrf_token, center_config=None,
         '<div class="actions"><button type="submit">'
         "Về mặc định giao diện</button></div>"
         '<p class="hint">Đặt lại màu nhấn, nền, độ nổi phông nền, '
-        "cỡ chữ, phông chữ, độ đậm, giãn dòng, độ gọn, bo góc và "
-        "mức kính; "
+        "cỡ chữ, phông chữ, độ đậm, giãn dòng, độ gọn và bo góc; "
         "giữ chế độ sáng/tối/tự động, trạng thái thanh bên và ảnh "
         "nền tự chọn đã tải.</p>"
         "</form>"
     ) % (esc(csrf_token), theme_options, accent_options, bg_options,
          bg_overlay_slider, font_options, font_family_options,
          font_weight_options, line_height_options, density_options,
-         radius_options, glass_options, esc(csrf_token),
+         radius_options, esc(csrf_token),
          bg_custom_remove_form, esc(csrf_token))
     rows = ""
     for key, name in UI_NODE_NAMES:

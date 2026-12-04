@@ -351,13 +351,13 @@ class TestFontKeysStore(unittest.TestCase):
             ui_store.load_ui_appearance(self.root)["bg-overlay"],
             "50")
 
-    def test_settings_old_client_six_keys_still_works(self):
+    def test_settings_old_client_core_keys_still_works(self):
         ui_store.set_ui_appearance(self.root, {"font-family": "mono"})
         _old, new, _ot, _nt = ui_store.set_ui_appearance_settings(
             self.root, {
                 "accent": "hong-dam", "bg": "dem-sau",
                 "font-size": "lon", "density": "gon",
-                "radius": "tron", "glass": "nhe"}, "dark")
+                "radius": "tron"}, "dark")
         # Khoa bo sung vang mat: giu nguyen gia tri hien tai.
         self.assertEqual(new["font-family"], "mono")
         self.assertEqual(new["accent"], "hong-dam")
@@ -365,7 +365,7 @@ class TestFontKeysStore(unittest.TestCase):
     def test_settings_new_key_strange_rejected(self):
         valid = {
             "accent": "tim", "bg": "none", "font-size": "vua",
-            "density": "thoang", "radius": "vua", "glass": "vua",
+            "density": "thoang", "radius": "vua",
             "font-family": "phong-la"}
         with self.assertRaises(ValueError):
             ui_store.set_ui_appearance_settings(
@@ -466,7 +466,7 @@ class TestCustomBgHandler(BosungFixture):
         resp = self.post_prefs(cookie, csrf, {
             "action": "set-appearance", "theme": "light",
             "accent": "tim", "bg": "custom", "font-size": "vua",
-            "density": "thoang", "radius": "vua", "glass": "vua",
+            "density": "thoang", "radius": "vua",
             "next": "/settings"})
         self.assertEqual(resp.status, 400)
         self.assertEqual(
@@ -489,7 +489,7 @@ class TestFontKeysHandler(BosungFixture):
             "accent": "xanh-ngoc", "bg": "be-am", "bg-overlay": "75",
             "font-size": "lon", "font-family": "serif",
             "font-weight": "dam", "line-height": "thoang",
-            "density": "gon", "radius": "tron", "glass": "nhe",
+            "density": "gon", "radius": "tron",
             "next": "/settings#nhom-giao-dien"}
         form.update(overrides)
         return form
@@ -511,7 +511,7 @@ class TestFontKeysHandler(BosungFixture):
             self.assertIn(attr, html)
         audits = [e for e in self.audit_entries()
                   if e["action"] == "ui-prefs-appearance"]
-        self.assertEqual(len(audits), 10)
+        self.assertEqual(len(audits), 9)
 
     def test_bg_overlay_slider_60_saves_and_applies(self):
         cookie, csrf = self.login()

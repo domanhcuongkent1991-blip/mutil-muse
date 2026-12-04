@@ -152,20 +152,6 @@ html[data-radius="vuong"] {
 html[data-radius="tron"] {
   --radius-sm: 16px; --radius-md: 22px; --radius-lg: 28px;
 }
-/* Muc kinh (GD1): chi khung dieu huong/thanh tren; bong bong, the
-   bao cao, form, bang luon dac o moi nac. */
-html[data-glass="dac"] { --glass-bg: var(--surface); --glass-blur: 0px; }
-html[data-glass="nhe"] {
-  --glass-bg: rgba(255, 255, 255, 0.88); --glass-blur: 18px;
-}
-html[data-theme="hades"][data-glass="nhe"] {
-  --glass-bg: rgba(13, 21, 48, 0.88);
-}
-@media (prefers-color-scheme: dark) {
-  html[data-theme="system"][data-glass="nhe"] {
-    --glass-bg: rgba(13, 21, 48, 0.88);
-  }
-}
 /* Kinh mo den chu trang (04/12/2026, ban 1.1.0 — theo anh mau
    chu nhan gui + chi dao lam mot the): khi co phong nen anh,
    moi be mat kinh dung lop den mo + chu trang, phan lop theo
@@ -173,9 +159,11 @@ html[data-theme="hades"][data-glass="nhe"] {
    bong bong/bang dam hon de chu ro. Do dac tung lop da do
    tuong phan WCAG tren anh nen trang xau nhat o do noi 100%
    (khong lop phu toan trang): chu chinh + chu phu deu >= 4,5:1
-   o ca 3 muc kinh; muc ro nhat giu san panel 0.57 + chu phu
-   #fbfdff de chu phu dat chuan. Do mo kinh rat nhe (panel
-   toi da 3px, the 5px, bong bong 8px — sua 04/12/2026 sau
+   voi do dac phan lop co dinh (panel 0.57 + chu phu #fbfdff
+   de chu phu dat chuan). Khong con bo chon muc kinh (chu
+   nhan bo 04/12/2026): thanh truot do noi la cho chinh duy
+   nhat, gia tri kinh da luu cu bi bo qua. Do mo kinh rat
+   nhe (panel 2px, the 4px, bong bong 6px — sua 04/12/2026 sau
    phan hoi chu nhan: blur manh lam hinh nen thanh vet mo,
    khong nhan ra hinh) de hinh nen hien ro qua kinh; lop anh
    nen toan trang (body::before) khong co blur. Khi khong co
@@ -199,13 +187,13 @@ html[data-bg]:not([data-bg="none"]) {
   --invert-bg: #ffffff; --invert-text: #0b1220;
   --danger-text: #0b1220; --typing: #6ee7b7;
   --shadow-soft: 0 2px 14px rgba(0, 0, 0, 0.35);
-  --glass-panel: rgba(6, 9, 16, 0.63);
-  --glass-card: rgba(6, 9, 16, 0.78);
-  --glass-bubble: rgba(6, 9, 16, 0.88);
-  --glass-bubble-owner: rgba(43, 32, 74, 0.88);
-  --glass-report: rgba(6, 9, 16, 0.92);
-  --glass-blur: 3px; --glass-blur-card: 5px;
-  --glass-blur-bubble: 8px; --glass-blur-report: 8px;
+  --glass-panel: rgba(6, 9, 16, 0.57);
+  --glass-card: rgba(6, 9, 16, 0.70);
+  --glass-bubble: rgba(6, 9, 16, 0.84);
+  --glass-bubble-owner: rgba(43, 32, 74, 0.84);
+  --glass-report: rgba(6, 9, 16, 0.90);
+  --glass-blur: 2px; --glass-blur-card: 4px;
+  --glass-blur-bubble: 6px; --glass-blur-report: 6px;
   --glass-bg: var(--glass-panel);
   --surface: var(--glass-card); --surface2: var(--glass-panel);
   --msg-owner-bg: var(--glass-bubble-owner);
@@ -219,24 +207,6 @@ html[data-bg]:not([data-bg="none"])[data-accent="xanh-ngoc"] {
 }
 html[data-bg]:not([data-bg="none"])[data-accent="hong-dam"] {
   --accent: #fbcfe8;
-}
-html[data-bg]:not([data-bg="none"])[data-glass="dac"] {
-  --glass-panel: rgba(6, 9, 16, 0.96);
-  --glass-card: rgba(6, 9, 16, 0.97);
-  --glass-bubble: rgba(6, 9, 16, 0.98);
-  --glass-bubble-owner: rgba(43, 32, 74, 0.98);
-  --glass-report: rgba(6, 9, 16, 0.98);
-  --glass-blur: 0px; --glass-blur-card: 0px;
-  --glass-blur-bubble: 0px; --glass-blur-report: 0px;
-}
-html[data-bg]:not([data-bg="none"])[data-glass="nhe"] {
-  --glass-panel: rgba(6, 9, 16, 0.57);
-  --glass-card: rgba(6, 9, 16, 0.70);
-  --glass-bubble: rgba(6, 9, 16, 0.84);
-  --glass-bubble-owner: rgba(43, 32, 74, 0.84);
-  --glass-report: rgba(6, 9, 16, 0.90);
-  --glass-blur: 2px; --glass-blur-card: 4px;
-  --glass-blur-bubble: 6px; --glass-blur-report: 6px;
 }
 /* Lop the/bong bong/bao cao khi co nen: mo nen sau chu theo
    tung lop (backdrop-filter tren file tinh cung nguon, CSP
@@ -1812,23 +1782,6 @@ html[data-bg]:not([data-bg="none"]) .center-chat-section .center-oldest-line {
 .appearance-radius-sample--vuong { border-radius: 6px; }
 .appearance-radius-sample--vua { border-radius: 16px; }
 .appearance-radius-sample--tron { border-radius: 28px; }
-.appearance-glass-sample {
-  width: 36px; height: 28px; flex: 0 0 auto;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
-}
-.appearance-glass-sample--dac { background: var(--surface); }
-/* Mau kinh trong Cai dat khi co nen (1.1.0): moi o mau hien
-   dung do dac cua muc do tren lop den mo. */
-html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--dac {
-  background: rgba(6, 9, 16, 0.96);
-}
-html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--vua {
-  background: rgba(6, 9, 16, 0.66);
-}
-html[data-bg]:not([data-bg="none"]) .appearance-glass-sample--nhe {
-  background: rgba(6, 9, 16, 0.60);
-}
 .settings-table-wrap { overflow-x: auto; }
 .settings-table-wrap table { min-width: 480px; }
 /* Dong phien ban cuoi trang Cai dat (04/12/2026): chu phu,

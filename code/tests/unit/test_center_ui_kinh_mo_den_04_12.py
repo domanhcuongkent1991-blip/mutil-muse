@@ -7,7 +7,8 @@ phong nen noi hoan toan qua kinh.
 
 Pham vi kiem:
 1. Khi co phong nen, token kinh den phan lop panel/the/bong
-   bong/bao cao o ca 3 muc kinh (dac/vua/nhe); chu chinh va
+   bong/bao cao o do dac phan lop co dinh (bo chon muc kinh
+   da bo 04/12/2026, chi con thanh truot do noi); chu chinh va
    chu phu dat tuong phan >= 4,5:1 tren anh nen trang xau
    nhat o do noi 100% (khong lop phu), 50% va 0%.
 2. Thanh truot do noi giu nghia: 100% alpha phu 0, 0% alpha
@@ -76,29 +77,26 @@ LAYERS = ("--glass-panel", "--glass-card", "--glass-bubble",
           "--glass-bubble-owner", "--glass-report")
 
 
-def _glass_tokens(level=None):
-    tokens = _tokens(_block(APP_CSS, BG_SEL))
-    if level:
-        tokens.update(_tokens(_block(
-            APP_CSS, BG_SEL + '[data-glass="%s"]' % level)))
-    return tokens
+def _glass_tokens():
+    return _tokens(_block(APP_CSS, BG_SEL))
 
 
 class TestKinhMoDenTokens(unittest.TestCase):
-    def test_dark_glass_layers_all_levels(self):
-        for level in (None, "dac", "nhe"):
-            tokens = _glass_tokens(level)
-            self.assertEqual(tokens["--text"], "#ffffff", level)
-            for layer in LAYERS:
-                rgb, alpha = _rgba(tokens[layer])
-                self.assertLessEqual(max(rgb), 80, (level, layer))
-                self.assertGreater(alpha, 0.5, (level, layer))
-            # Phan lop: panel trong hon the, the trong hon bong
-            # bong, bong bong trong hon bao cao.
-            alphas = [_rgba(tokens[layer])[1] for layer in
-                      ("--glass-panel", "--glass-card",
-                       "--glass-bubble", "--glass-report")]
-            self.assertEqual(alphas, sorted(alphas), level)
+    def test_dark_glass_layers_fixed(self):
+        tokens = _glass_tokens()
+        self.assertEqual(tokens["--text"], "#ffffff")
+        for layer in LAYERS:
+            rgb, alpha = _rgba(tokens[layer])
+            self.assertLessEqual(max(rgb), 80, layer)
+            self.assertGreater(alpha, 0.5, layer)
+        # Phan lop: panel trong hon the, the trong hon bong
+        # bong, bong bong trong hon bao cao.
+        alphas = [_rgba(tokens[layer])[1] for layer in
+                  ("--glass-panel", "--glass-card",
+                   "--glass-bubble", "--glass-report")]
+        self.assertEqual(alphas, sorted(alphas))
+        # Bo chon muc kinh da bo: khong selector theo muc kinh.
+        self.assertNotIn("data-glass", APP_CSS)
 
     def test_no_background_keeps_theme_tokens(self):
         root = _tokens(_block(APP_CSS, ":root"))
@@ -112,18 +110,17 @@ class TestKinhMoDenTokens(unittest.TestCase):
         white = (255, 255, 255)
         overlay_rgb, _ = _rgba(_tokens(_block(
             APP_CSS, 'html[data-bg-overlay="50"]'))["--bg-overlay"])
-        for level in (None, "dac", "nhe"):
-            tokens = _glass_tokens(level)
-            for prominence, overlay_alpha in (
-                    (100, 0.0), (50, 0.5), (0, 1.0)):
-                base = _over(overlay_rgb, overlay_alpha, white)
-                for layer in LAYERS:
-                    rgb, alpha = _rgba(tokens[layer])
-                    bg = _over(rgb, alpha, base)
-                    for fg in ("--text", "--gray"):
-                        self.assertGreaterEqual(
-                            _contrast(_hex_rgb(tokens[fg]), bg), 4.5,
-                            (level, prominence, layer, fg))
+        tokens = _glass_tokens()
+        for prominence, overlay_alpha in (
+                (100, 0.0), (50, 0.5), (0, 1.0)):
+            base = _over(overlay_rgb, overlay_alpha, white)
+            for layer in LAYERS:
+                rgb, alpha = _rgba(tokens[layer])
+                bg = _over(rgb, alpha, base)
+                for fg in ("--text", "--gray"):
+                    self.assertGreaterEqual(
+                        _contrast(_hex_rgb(tokens[fg]), bg), 4.5,
+                        (prominence, layer, fg))
 
     def test_slider_prominence_direction_and_glass_floor(self):
         for level, expected in (("100", 0.0), ("50", 0.5),
@@ -132,10 +129,10 @@ class TestKinhMoDenTokens(unittest.TestCase):
                 APP_CSS,
                 'html[data-bg-overlay="%s"]' % level))["--bg-overlay"])
             self.assertEqual(alpha, expected, level)
-        # O do noi 100% lop kinh ro nhat van giu san den de chu
+        # O do noi 100% lop kinh co dinh van giu san den de chu
         # trang doc ro (panel >= 0.57 + chu phu #fbfdff).
-        nhe = _glass_tokens("nhe")
-        self.assertGreaterEqual(_rgba(nhe["--glass-panel"])[1], 0.57)
+        tokens = _glass_tokens()
+        self.assertGreaterEqual(_rgba(tokens["--glass-panel"])[1], 0.57)
 
     def test_blur_caps_keep_background_recognizable(self):
         # Sua 04/12/2026 sau phan hoi chu nhan: blur manh lam
@@ -143,11 +140,10 @@ class TestKinhMoDenTokens(unittest.TestCase):
         # bong bong 8px; lop anh nen toan trang khong co blur.
         caps = {"--glass-blur": 3, "--glass-blur-card": 5,
                 "--glass-blur-bubble": 8, "--glass-blur-report": 8}
-        for level in (None, "dac", "nhe"):
-            tokens = _glass_tokens(level)
-            for token, cap in caps.items():
-                px = int(tokens[token].removesuffix("px"))
-                self.assertLessEqual(px, cap, (level, token))
+        tokens = _glass_tokens()
+        for token, cap in caps.items():
+            px = int(tokens[token].removesuffix("px"))
+            self.assertLessEqual(px, cap, token)
         before = _block(APP_CSS, 'html[data-bg]:not([data-bg="none"]) body::before')
         self.assertNotIn("blur", before)
 
@@ -160,10 +156,14 @@ class TestKinhMoDenTokens(unittest.TestCase):
     def test_version_and_no_inline(self):
         self.assertEqual(ui_pages.APP_VERSION, "1.1.0")
         html = ui_pages.ui_settings_page_html(
-            {}, "tok", appearance={"bg": "anime", "glass": "nhe",
+            {}, "tok", appearance={"bg": "anime",
                                    "bg-overlay": "100"},
             photo_bgs=("anime",))
         self.assertIn("Phiên bản 1.1.0", html)
+        # Chi con thanh truot do noi: khong bo chon muc kinh.
+        self.assertIn('name="bg-overlay"', html)
+        self.assertNotIn('name="glass"', html)
+        self.assertNotIn("Mức kính", html)
         self.assertNotIn('style="', html)
         self.assertIsNone(re.search(r"\son(click|submit|change)=", html))
 
