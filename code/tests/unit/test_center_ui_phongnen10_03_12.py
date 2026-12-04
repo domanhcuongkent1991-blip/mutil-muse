@@ -20,7 +20,6 @@ Phạm vi:
 unittest, stdlib-only. Mật khẩu trong test là mẫu giả rõ ràng.
 """
 
-import hashlib
 import json
 import re
 import sys
@@ -38,28 +37,6 @@ from pc.ui.ui_static import APP_CSS  # noqa: E402
 
 PASSWORD = "mat-khau-test-gia-phongnen10"
 
-EXPECTED_SHA256 = {
-    "vu-tru":
-        "02e3da5a4872743b907e28588b4466c6eec1a3a1880d2de882786d129c9a92d1",
-    "thien-nhien":
-        "a29227861a01106a94d5ffaec4f9ab59e8811d5ab33946dfeb21650986042ee4",
-    "anime":
-        "55e6ed7c0229b7021b8b4c494e020649f99d709c36c6882b14c83f09b15ba814",
-    "thanh-pho-tuong-lai":
-        "14471b8324129ea2cff0992c62965fcb1066e4787a18bdf1836e717a7a0a08d3",
-    "bien-dao":
-        "0ea0dee8fe26318159ddc8d8e208c158303712f46365860d21b9ae9200e8f2c8",
-    "nui-tuyet-1":
-        "910ac5e279c6e523733e46a04a98cbd6f055a6e62123716f3ff48a3326079f9a",
-    "nui-tuyet-2":
-        "f70912930e36c00d92365fc6a36a3fa07d0c308ed7b523fd85aba1ddb55a699c",
-    "hoa-anh-dao-1":
-        "eba8130e5016df0280e50527806997c3c3f6e01247dbe96756e3f0d7a30d9dea",
-    "hoa-anh-dao-2":
-        "b7bca30e8a3a7dcd9ecf88aa5efc760fe89eb138f3d1df7cad0aefcdec638ba8",
-    "sa-mac":
-        "8ff673d6797bd815176ef1f4d5d28c81cf965d4214cca45e3f7c1d50c4cf4f3e",
-}
 
 
 def _tokens(block):
@@ -204,17 +181,21 @@ class TestPhotoBgStore(unittest.TestCase):
         self.assertEqual(ui_store.UI_APPEARANCE_DEFAULTS["bg"], "none")
 
     def test_preset_files_match_expected_hashes(self):
-        for preset_id, expected in EXPECTED_SHA256.items():
+        # (P4 04/12/2026 — khong ghim ma bam cung noi dung anh:
+        # chu nhan thay bo anh hop le thi test van xanh; chi
+        # kiem cau truc/dinh dang WebP va duong nap file.)
+        for preset_id in ui_store.PHOTO_BG_PRESETS:
             path = ui_store.photo_bg_path(preset_id)
             self.assertIsNotNone(path, preset_id)
             self.assertTrue(path.exists(), preset_id)
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            self.assertEqual(digest, expected, preset_id)
+            raw = path.read_bytes()
+            self.assertGreater(len(raw), 0, preset_id)
+            self.assertEqual(raw[:4], b"RIFF", preset_id)
+            self.assertEqual(raw[8:12], b"WEBP", preset_id)
             self.assertTrue(ui_store.has_photo_bg(preset_id), preset_id)
             data, content_type = ui_store.load_photo_bg(preset_id)
             self.assertEqual(content_type, "image/webp", preset_id)
-            self.assertEqual(
-                hashlib.sha256(data).hexdigest(), expected, preset_id)
+            self.assertEqual(data, raw, preset_id)
         self.assertEqual(ui_store.available_photo_bgs(),
                          tuple(ui_store.PHOTO_BG_PRESETS))
 
@@ -247,13 +228,16 @@ class TestPhotoBgStore(unittest.TestCase):
 
 class TestPhotoBgHandler(PhongNen10Fixture):
     def test_preset_route_serves_webp_same_origin(self):
-        for preset_id, expected in EXPECTED_SHA256.items():
+        # (P4 04/12/2026 — khong ghim ma bam cung: duong phuc vu
+        # phai tra dung bytes cua file tren dia, cung nguon.)
+        for preset_id in ui_store.PHOTO_BG_PRESETS:
             resp = self.get("/static/bg/" + preset_id)
             self.assertEqual(resp.status, 200, preset_id)
             self.assertEqual(resp.headers.get("Content-Type"),
                              "image/webp", preset_id)
             self.assertEqual(
-                hashlib.sha256(resp.body).hexdigest(), expected,
+                resp.body,
+                ui_store.photo_bg_path(preset_id).read_bytes(),
                 preset_id)
             csp = resp.headers.get("Content-Security-Policy", "")
             self.assertIn("img-src 'self'", csp, preset_id)

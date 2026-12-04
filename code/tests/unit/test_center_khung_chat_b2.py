@@ -101,15 +101,17 @@ class TestB2ChatBoxHeight(unittest.TestCase):
         section = _css_block(block, ".center-chat-section")
         self.assertTrue(section, "thieu quy tac section chat")
         self.assertIn("display: flex", section)
-        self.assertIn("height: calc(100vh - 266px)", section)
-        self.assertIn("min-height: 900px", section)
+        self.assertIn("height: calc(100dvh - 124px)", section)
+        self.assertIn("min-height: 600px", section)
         rule = _css_block(block,
                           ".center-chat-section .center-chat-box")
         self.assertTrue(rule, "thieu quy tac hop chat")
         self.assertIn("flex: 1", rule)
-        self.assertIn("min-height: 320px", rule)
+        # (04/12/2026 — san hop/wrap hien tai 280px theo thiet
+        # ke da duyet; van cam min-height: 0 lam hop bi ep mong.)
+        self.assertIn("min-height: 280px", rule)
         wrap = _css_block(block, ".center-chat-box-wrap")
-        self.assertIn("min-height: 320px", wrap)
+        self.assertIn("min-height: 280px", wrap)
         self.assertNotIn("min-height: 0", wrap)
         # Form nam trong flow o day section tren desktop.
         form = _css_block(block, ".center-chat-form")

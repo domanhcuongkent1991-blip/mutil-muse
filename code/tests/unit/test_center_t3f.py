@@ -324,9 +324,9 @@ class TestNearFullUpload(unittest.TestCase):
             self.assertTrue((self.root / "data" / "center" / "files"
                              / big["file_id"]).exists())
 
-    def test_upload_allowed_when_after_prune_total_under_limit_despite_80pct(self):
+    def test_upload_allowed_when_after_prune_total_under_2gb_despite_80pct(self):
         # Quy tắc 413 chỉ theo dung lượng: kho sau dọn còn dưới giới
-        # hạn thì cho tải lên dù vẫn >= 80% (vd 3,4 GB + 10 MB).
+        # hạn thì cho tải lên dù vẫn >= 80% (vd 1,7 GB + 10 MB).
         with mock.patch.object(center_store, "MAX_FILE_STORE_BYTES",
                                1000):
             self.store.save_file("owner", "a.bin", b"x" * 850)
@@ -516,11 +516,15 @@ class TestSettingsPage(SettingsUiFixture):
     def test_file_group_display_only_and_no_edit_field(self):
         session_cookie, _ = self.login()
         html = self.get("/settings", session_cookie).body.decode()
+        # (02/12/2026 — gioi han nang len 200 MB/file, kho 4 GB;
+        # bytes file vao sao luu hang ngay; thu muc luu file va
+        # thu muc sao luu sua duoc o nhom File.)
         self.assertIn("200 MB/file", html)
         self.assertIn("4 GB", html)
         self.assertIn("Telegram tối đa 20 MB", html)
-        self.assertIn("có vào sao lưu hằng ngày", html)
-        self.assertIn("Kho tổng 4 GB", html)
+        self.assertIn("vào sao lưu hằng ngày", html)
+        self.assertIn('name="file_store_dir"', html)
+        self.assertIn('name="backup_dir"', html)
         for bad in ("max_file_bytes", "max_file_store", "max-file",
                     'name="file_limit"'):
             self.assertNotIn(bad, html)

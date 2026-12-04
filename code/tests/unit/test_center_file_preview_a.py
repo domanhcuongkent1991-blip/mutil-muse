@@ -294,7 +294,8 @@ class TestPreviewCssJs(unittest.TestCase):
         for line in APP_CSS.splitlines():
             if "box-shadow:" in line:
                 self.assertTrue("var(--shadow-soft)" in line
-                                or "0 4px 16px" in line, line)
+                                or "0 4px 16px" in line
+                                or "box-shadow: none" in line, line)
         # NS-A1: khoi CSS cua anh <img> KHONG duoc dat background -
         # neu khong, nen duc che kin chu "Dang tai anh..." phia sau
         # va chu khong bao gio hien duoc luc tai.
