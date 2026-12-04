@@ -893,6 +893,39 @@ def _maybe_reopen_lane(root, bot_id, chat_id, event_key, log_fn):
     return False
 
 
+def _check_token_budget_alerts(root, bot_ids, moment, alert_fn, log_fn):
+    """Cảnh báo ngân sách token/lượt thức (bậc 0 mở rộng,
+    04/12/2026): vượt ngưỡng đã đặt thì báo 1 lần/ngày/khóa qua
+    alert_fn, không chặn thêm (giữ tin vẫn là việc của D2 khi chủ
+    nhân đặt số chốt). Lỗi kiểm tra không được hỏng chu kỳ."""
+    try:
+        result = accounting.check_token_budget(
+            root, bot_ids, moment=moment)
+        for key in result["over"]:
+            if not accounting.claim_budget_warning(
+                    root, key, moment=moment):
+                continue
+            if key.startswith("bot:"):
+                bot_id = key.split(":")[1]
+                detail = dict(result["per_bot"].get(bot_id) or {})
+            else:
+                bot_id = "all"
+                detail = {
+                    "wakes_total": result["wakes_total"],
+                    "tokens_x3_3_total": result["tokens_x3_3_total"],
+                    "budget": result["budget"],
+                }
+            detail["date"] = result["date"]
+            detail["coverage"] = result["coverage"]
+            detail["factor"] = result["factor"]
+            alert_fn("token_budget", bot_id, detail)
+            log_fn("dispatcher: vuot ngan sach token (%s, ngay %s)"
+                   % (key, result["date"]))
+    except Exception as exc:  # noqa: BLE001 - canh bao la phu
+        log_fn("dispatcher: kiem ngan sach token loi class=%s"
+               % type(exc).__name__)
+
+
 # --- Chu kỳ chính ---
 
 def run_cycle(root, deps=None, now=None):
@@ -1234,6 +1267,8 @@ def run_cycle(root, deps=None, now=None):
                     "rewake" if was_rewake else "new",
                     est_tokens=est_tokens, moment=cycle_moment,
                 )
+                _check_token_budget_alerts(
+                    root, bots, cycle_moment, alert_fn, log_fn)
 
     summary["delegated_closed"] = _close_delegated(
         root, sender, now, log_fn, alert_fn

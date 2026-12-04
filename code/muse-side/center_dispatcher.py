@@ -84,6 +84,7 @@ import secrets
 from pathlib import Path
 
 import muse_common  # noqa: F401  (đưa repo root lên sys.path)
+import accounting
 import center_claims
 import center_discussion
 import center_ledger
@@ -1278,7 +1279,63 @@ def _release_stale_chat_claims(root, account_id, now):
                               wake_id=info.get("wake_id"))
 
 
+def _record_account_wake_budget(root, account_id, wake_id, lane, now,
+                                log_fn):
+    """Ghi lượt thức tài khoản + cảnh báo ngân sách (bậc 0 mở
+    rộng, 04/12/2026): đếm theo wake_id (re-wake không đếm 2
+    lần), vượt ngân sách ngày đã đặt thì ghi cảnh báo
+    token_budget 1 lần/ngày qua đường cảnh báo chung, không chặn
+    lượt thức. Lỗi ghi sổ không được hỏng chu kỳ."""
+    try:
+        from datetime import datetime
+
+        from muse_common import SAIGON_TZ
+
+        moment = datetime.fromtimestamp(now, tz=SAIGON_TZ)
+        accounting.record_account_wake(
+            root, account_id, wake_id, lane, moment=moment)
+        result = accounting.check_account_budget(
+            root, account_id, moment=moment)
+        if not (result["over_wakes"] or result["over_tokens"]):
+            return
+        if not accounting.claim_budget_warning(
+                root, "account:%s" % account_id, moment=moment):
+            return
+        _fire_alert(
+            root, account_id, "token_budget",
+            "token_budget|%s|%s" % (account_id, result["date"]),
+            "Cảnh báo ngân sách: tài khoản %s đã dùng %d lượt đánh "
+            "thức và khoảng %s token ước tính trong ngày %s, vượt "
+            "ngân sách đã đặt (lượt: %s, token: %s). Hệ thống vẫn "
+            "tiếp tục làm việc, không chặn." % (
+                account_id, result["wakes"], result["est_tokens"],
+                result["date"], result["wakes_limit"],
+                result["tokens_limit"]),
+            detail=result)
+        log_fn("center_dispatcher account=%s: vuot ngan sach ngay "
+               "%s (wakes=%d est_tokens=%s)"
+               % (account_id, result["date"], result["wakes"],
+                  result["est_tokens"]))
+    except Exception as exc:  # noqa: BLE001 - ghi so la phu
+        log_fn("center_dispatcher account=%s: ghi ngan sach loi "
+               "class=%s" % (account_id, type(exc).__name__))
+
+
 def plan_chat_for_account(root, account_id, deps=None, now=None):
+    """Lập kế hoạch chat + ghi lượt thức vào sổ ngân sách tài
+    khoản khi có quyết định đánh thức (bậc 0 mở rộng)."""
+    plan = _plan_chat_for_account_inner(root, account_id, deps=deps,
+                                        now=now)
+    if isinstance(plan, dict) and plan.get("wake_id"):
+        deps = deps or {}
+        log_fn = deps.get("log_fn") or _default_log
+        _record_account_wake_budget(
+            root, account_id, plan["wake_id"], "chat",
+            now if now is not None else now_epoch(), log_fn)
+    return plan
+
+
+def _plan_chat_for_account_inner(root, account_id, deps=None, now=None):
     """Lap ke hoach tra loi chat (sua 28/11): phong chu nhan truoc;
     claim reserved cung phong duoc re-wake cung wake_id; typing som
     ngay khi chon phong. Tra ve dict plan hoac None."""
@@ -2007,6 +2064,8 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
     try:
         worker_fn(account_id, candidate, ctx)
         summary["woken"] = 1
+        _record_account_wake_budget(
+            root, account_id, wake_id, "task", now, log_fn)
         summary["woken_task_id"] = task_id
         summary["woken_holder"] = holder  # D17: de planner mang vao plan
         summary["woken_wake_id"] = wake_id  # worker ack dung luot nay

@@ -16,6 +16,23 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.2.0 — 04/12/2026
+
+- Bậc 0 mở rộng hệ thống (chuẩn bị cho 10 tài khoản, 10 bot
+  Zalo, 10 bot Telegram): hàng đợi gửi trung tâm giãn nhịp
+  2,1 giây/dòng và chờ đúng thời gian receiver yêu cầu khi bị
+  giới hạn tốc độ, hết tự gây lỗi 429; dòng "đang trả lời"
+  quá 10 giây bị bỏ, không chặn tin thật.
+- Quota Zalo: cảnh báo 1 lần/tháng khi đã dùng hoặc dự phóng
+  cuối tháng chạm 80% hạn (thẻ bot hiện thêm dự phóng); hạn
+  hiệu lực chỉnh được theo bot khi nhiều bot dùng chung một
+  tài khoản Zalo.
+- Ngân sách token/lượt thức: đếm theo từng bot và theo tài
+  khoản trung tâm, cảnh báo 1 lần/ngày khi vượt ngân sách đã
+  đặt; chưa đặt số thì chỉ đo, không chặn việc.
+- Nền code trước chuyến: commit `releases`
+  `486135833ba8bd13ee6bd7fc18b7d3ec59b07ee4` (bản 1.1.1).
+
 ## 1.1.1 — 04/12/2026
 
 - Sửa giao diện Chat: bỏ khối ghi chú dưới ô nhập tin nhắn

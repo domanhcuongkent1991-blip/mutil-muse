@@ -1287,7 +1287,7 @@ class TestOutboxWithFile(T3bMuseFixture):
         row = {"kind": "bao-cao", "msg_id": "m-aaaaaaaaaa31",
                "to_account": None, "task_id": None, "body": "Xong",
                "file_id": "f-aaaaaaaaaaaa"}
-        status, body, error = center_outbox._post_row(
+        status, body, error, _retry_after = center_outbox._post_row(
             None, config, row, fake_http)
         self.assertEqual(status, 200)
         self.assertEqual(captured["file_id"], "f-aaaaaaaaaaaa")

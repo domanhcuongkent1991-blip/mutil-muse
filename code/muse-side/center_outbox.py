@@ -12,6 +12,11 @@ theo ``client_key`` (đổi trạng thái/tạo việc) và ``msg_id`` (gửi ti
   trả 200 (kể cả ``duplicate: true``).
 - Mỗi lần flush gửi TỐI ĐA 1 dòng (giới hạn receiver 1 request/2
   giây/tài khoản; chu kỳ hook 10s nên hàng chờ xả dần, không dồn).
+- Giãn nhịp gửi (bậc 0 mở rộng, 04/12/2026): trước mỗi POST, chờ
+  đủ 2,1 giây kể từ POST gần nhất của tài khoản (mốc bền trong
+  file trạng thái outbox) để không tự gây 429; 429 thì chờ đúng
+  Retry-After của receiver, 5xx/lỗi mạng mới chờ lui leo thang
+  10–60 giây. Dòng typing quá 10 giây thì bỏ, không chặn tin thật.
 - 401/403: chỉ dừng đẩy trung tâm của tài khoản đó; 3 chu kỳ liên
   tiếp -> báo. 429/5xx/lỗi mạng: không tiến con trỏ, thử lại chu kỳ
   sau. 400/404/409: lỗi vĩnh viễn theo thao tác — ghi log + tiến
@@ -85,14 +90,25 @@ AUTH_FAILURE_ALERT_AFTER = 3  # SUY LUẬN, theo mẫu fetcher bot
 # (dòng alert quá 30 phút chưa đẩy thì flush bỏ, không gửi muộn);
 # cooldown dedup DM 30 phút/đợt/loại alert/tài khoản.
 ALERT_TTL_SECONDS = 1800
-BACKOFF_START_SECONDS = 10  # cho lui khi 429/5xx (goi giam tac 28/11)
+BACKOFF_START_SECONDS = 10  # cho lui khi 5xx/transport (goi giam tac 28/11)
 BACKOFF_MAX_SECONDS = 60
+# (Bac 0 mo rong, 04/12/2026) Gian nhip gui: receiver gioi han
+# 1 request/2 giay/tai khoan; day lien tiep khong gian cach tu gay
+# 429 (do that: 30 dong ton mat 435 giay, ~50% request tu gay 429).
+# Gian 2,1 giay/dong (2 giay gioi han + 0,1 bien): 30 dong/45 giay,
+# 0 lan 429. Moc POST gan nhat luu ben trong file trang thai outbox
+# (truong last_post_epoch) de nhip gian dung ca khi nhieu duong goi
+# flush xen ke.
+PACE_SECONDS = 2.1
+# Dong typing qua tuoi nay thi bo (tin hieu ephemereal, giao dien chi
+# hien 90 giay): khong de dong typing ton chan tin that xep sau.
+TYPING_TTL_SECONDS = 10
 ALERT_COOLDOWN_SECONDS = 1800
 ALERT_DM_CAP_SECONDS = 6 * 3600  # tran cung 1 DM/loai/tai khoan/6 gio
 ALERT_LEVELS = ("serious", "all", "off")
 DEFAULT_ALERT_LEVEL = "serious"
 SERIOUS_CAP_STUCK_SECONDS = 3600  # muc serious: cap_stuck >60 phut moi DM
-ALERT_KINDS = ("cap_stuck", "auth", "wake_no_ack")
+ALERT_KINDS = ("cap_stuck", "auth", "wake_no_ack", "token_budget")
 MAX_BODY_LEN = 5000  # tin nhắn ≤ 5.000 ký tự Unicode (GC-19)
 MAX_NOTE_LEN = 5000  # note ≤ 5.000 ký tự Unicode (GC-19)
 # (FIXL giai doan 1, 22/11 — Q-FIXL-06/Q-FIXL-13)
@@ -631,6 +647,46 @@ def _reset_backoff(root, account_id):
         _save_failure_state(root, account_id, state)
 
 
+def _pace_sleep(seconds):
+    """Cho gian nhip gui (tach rieng de test tiem dong ho gia)."""
+    import time as _time
+
+    _time.sleep(max(0.0, float(seconds)))
+
+
+def _pace_wait_seconds(root, account_id):
+    """So giay con phai cho de du gian nhip 2,1 giay/dong (0 = duoc
+    POST ngay). Moc POST gan nhat doc tu file trang thai outbox."""
+    state = _load_failure_state(root, account_id)
+    last = state.get("last_post_epoch")
+    if isinstance(last, (int, float)) and not isinstance(last, bool):
+        return max(0.0, float(last) + PACE_SECONDS - float(now_epoch()))
+    return 0.0
+
+
+def _note_post_attempt(root, account_id, epoch):
+    """Ghi moc POST gan nhat (moi lan POST bat ke ket qua: receiver
+    dem request khi toi noi; loi transport ghi moc la than trong,
+    chi lam cham them toi da 2,1 giay)."""
+    state = _load_failure_state(root, account_id)
+    state["last_post_epoch"] = float(epoch)
+    _save_failure_state(root, account_id, state)
+
+
+def _note_rate_limited(root, account_id, retry_after):
+    """429: cho dung thoi gian receiver yeu cau (Retry-After), khong
+    leo thang nhu loi 5xx. Thieu/khong hop le thi cho 1 nhip gian.
+    Tran BACKOFF_MAX_SECONDS de header la khong khoa hang cho mai."""
+    delay = PACE_SECONDS
+    if isinstance(retry_after, (int, float)) \
+            and not isinstance(retry_after, bool) and retry_after > 0:
+        delay = min(float(retry_after), float(BACKOFF_MAX_SECONDS))
+    state = _load_failure_state(root, account_id)
+    state["backoff_until"] = float(now_epoch()) + delay
+    _save_failure_state(root, account_id, state)
+    return delay
+
+
 def _dead_letter_path(root):
     return Path(root) / DEAD_LETTER_FILENAME
 
@@ -791,7 +847,9 @@ def _alert_paths(root, alert_kind):
     chết; trường ``alert`` trong dòng file vẫn là wake_no_ack.
     """
     directory = Path(root) / "center"
-    if alert_kind in ("cap_stuck", "wake_no_ack"):
+    if alert_kind in ("cap_stuck", "wake_no_ack", "token_budget"):
+        # token_budget dung chung file cap de tab Canh bao hien co
+        # thay duoc; truong alert trong dong van la token_budget.
         return (directory / "cap_alerts.jsonl",
                 directory / "cap_alerts_reported.json")
     if alert_kind == "auth":
@@ -831,7 +889,7 @@ def _alert_subtype(alert_kind, dedup_key):
         return "wake_no_ack"
     prefix = str(dedup_key or "").split("|", 1)[0]
     if prefix in ("cap_stuck", "slow", "blocked", "chat_rewake",
-                  "wake_no_ack", "auth"):
+                  "wake_no_ack", "auth", "token_budget"):
         return prefix
     return "cap_stuck"
 
@@ -1027,7 +1085,8 @@ def clear_alert_reported(root, alert_kind, dedup_key):
 
 
 def _http_post(opener, url, secret, payload, timeout, account_label=None):
-    """POST JSON, trả về (status, body_dict_or_None, error_text).
+    """POST JSON, trả về (status, body_dict_or_None, error_text,
+    retry_after_seconds_or_None).
 
     status=0 nghĩa là lỗi transport. Không bao giờ đưa secret hay
     nội dung payload vào thông báo lỗi. Header nhãn theo fail-open
@@ -1043,23 +1102,44 @@ def _http_post(opener, url, secret, payload, timeout, account_label=None):
         headers["X-Muse-Account"] = label
     request = urllib.request.Request(
         url, data=data, headers=headers, method="POST")
+    retry_after = None
     try:
         with opener.open(request, timeout=timeout) as response:
             raw = response.read()
             status = response.status
+            retry_after = _parse_retry_after(response.headers)
     except urllib.error.HTTPError as exc:
         try:
             raw = exc.read()
         except Exception:  # noqa: BLE001 - body đọc lỗi thì coi như rỗng
             raw = b""
         status = exc.code
+        retry_after = _parse_retry_after(exc.headers)
     except Exception as exc:  # noqa: BLE001 - mọi lỗi transport về 1 kênh
-        return 0, None, "%s: %s" % (type(exc).__name__, exc)
+        return 0, None, "%s: %s" % (type(exc).__name__, exc), None
     try:
         body = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         body = None
-    return status, body if isinstance(body, dict) else None, None
+    return status, body if isinstance(body, dict) else None, None, retry_after
+
+
+def _parse_retry_after(headers):
+    """Doc header Retry-After dang so giay; dang ngay HTTP/khong co
+    -> None (receiver trung tam tra so giay)."""
+    if headers is None:
+        return None
+    try:
+        value = headers.get("Retry-After")
+    except Exception:  # noqa: BLE001 - header la thi bo qua
+        return None
+    if value is None:
+        return None
+    try:
+        seconds = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 def _post_row(opener, config, row, http_post_fn):
@@ -1105,9 +1185,14 @@ def _post_row(opener, config, row, http_post_fn):
         if row.get("room"):
             payload["room"] = row["room"]
     if http_post_fn is not None:
-        return http_post_fn(url, config["push_secret"], payload,
-                            FLUSH_TIMEOUT_SECONDS,
-                            config.get("account_id"))
+        result = http_post_fn(url, config["push_secret"], payload,
+                              FLUSH_TIMEOUT_SECONDS,
+                              config.get("account_id"))
+        # Ham tiem cua test cu tra 3 gia tri (khong Retry-After);
+        # chuan hoa ve 4 gia tri de duong flush dung chung.
+        if isinstance(result, tuple) and len(result) == 3:
+            return result[0], result[1], result[2], None
+        return result
     return _http_post(opener, url, config["push_secret"], payload,
                       FLUSH_TIMEOUT_SECONDS, config.get("account_id"))
 
@@ -1302,6 +1387,31 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         stats["dropped"] += 1
         stats["error"] = "invalid_schema"
         return stats
+    # (Bac 0 mo rong, 04/12/2026) Dong typing qua tuoi thi bo:
+    # tin hieu "dang tra loi" chi co ich khi con tuoi (giao dien
+    # hien 90 giay); dong typing ton chan tin that xep sau va ton
+    # 1 luot gui trong ngan sach 1 request/2 giay. Bo khong ghi
+    # dead-letter (tin hieu ephemereal, khong phai noi dung).
+    if row.get("kind") == "typing":
+        started_raw = row.get("started_at")
+        if isinstance(started_raw, (int, float)) \
+                and not isinstance(started_raw, bool):
+            started_epoch = float(started_raw)
+        elif isinstance(started_raw, str):
+            started_epoch = iso_to_epoch(started_raw)
+        else:
+            started_epoch = None
+        if started_epoch is not None \
+                and now_epoch() - started_epoch > TYPING_TTL_SECONDS:
+            log_fn(
+                "center_outbox account=%s: bo dong typing %d qua "
+                "tuoi %d giay" % (account_id, line_no,
+                                  TYPING_TTL_SECONDS))
+            save_cursor(cursor_file, line_no)
+            stats["cursor_after"] = line_no
+            stats["dropped"] += 1
+            stats["error"] = "typing_expired"
+            return stats
     # (Fix gộp 21/11, §4.2 mục 7 — N-S1) TTL dòng alert: dòng alert
     # quá 30 phút chưa đẩy được thì BỎ (tiến cursor, đếm vào
     # dropped) — không gửi muộn sai thời điểm. CHỈ dòng alert;
@@ -1332,6 +1442,12 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         stats["error"] = "backoff_wait"
         stats["retryable"] = True
         return stats
+    # (Bac 0 mo rong, 04/12/2026) Gian nhip gui: cho du 2,1 giay
+    # ke tu POST gan nhat cua tai khoan nay truoc khi POST tiep,
+    # de khong tu gay 429 o receiver (1 request/2 giay/tai khoan).
+    pace_wait = _pace_wait_seconds(root, account_id)
+    if pace_wait > 0:
+        _pace_sleep(pace_wait)
     try:
         opener = fetcher.build_opener(
             config["receiver_endpoint"], config.get("via_proxy", False),
@@ -1341,7 +1457,10 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         stats["retryable"] = True
         log_fn("center_outbox account=%s: %s" % (account_id, exc))
         return stats
-    status, body, error = _post_row(opener, config, row, http_post_fn)
+    post_epoch = float(now_epoch())
+    status, body, error, retry_after = _post_row(
+        opener, config, row, http_post_fn)
+    _note_post_attempt(root, account_id, post_epoch)
     if status == 0:
         _note_backoff(root, account_id)
         log_fn("center_outbox account=%s: transport loi (%s), thu lai "
@@ -1438,7 +1557,17 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         stats["error"] = "auth_%d" % status
         stats["retryable"] = True
         return stats
-    if status == 429 or status >= 500:
+    if status == 429:
+        # (Bac 0 mo rong, 04/12/2026) 429 la gioi han toc do, khong
+        # phai su co may chu: cho dung Retry-After cua receiver
+        # (thuong 2 giay) thay vi cho lui leo thang 10-60 giay.
+        delay = _note_rate_limited(root, account_id, retry_after)
+        log_fn("center_outbox account=%s: hub 429, cho %.1f giay "
+               "theo Retry-After" % (account_id, delay))
+        stats["error"] = "http_429"
+        stats["retryable"] = True
+        return stats
+    if status >= 500:
         _note_backoff(root, account_id)
         log_fn("center_outbox account=%s: hub status=%s, thu lai chu ky "
                "sau" % (account_id, status))

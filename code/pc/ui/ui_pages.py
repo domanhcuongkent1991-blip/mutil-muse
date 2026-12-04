@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 
 
 def _browser_title(title):
@@ -785,10 +785,16 @@ def bot_card_html(summary, csrf_token, compact=False):
         warn_chip = ""
         if quota.get("warn"):
             warn_chip = " " + _chip_html("yellow", "Sắp hết")
+        elif quota.get("warn_projected"):
+            warn_chip = " " + _chip_html("yellow", "Dự phóng sắp hết")
+        projected_text = ""
+        if quota.get("projected") is not None:
+            projected_text = " · dự phóng cuối tháng %s" % _fmt_num(
+                quota.get("projected"))
         quota_line = (
-            '<div class="kv">Quota ước tính: %s / %s (%s%%)%s</div>'
+            '<div class="kv">Quota ước tính: %s / %s (%s%%)%s%s</div>'
             % (_fmt_num(quota.get("used", 0)), _fmt_num(quota.get("limit", 0)),
-               _fmt_num(quota.get("pct", 0)), warn_chip)
+               _fmt_num(quota.get("pct", 0)), projected_text, warn_chip)
         )
     details = ""
     if not compact:
