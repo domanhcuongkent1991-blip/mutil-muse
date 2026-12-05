@@ -540,6 +540,14 @@ def _run_cycle_locked(root, config_dir, log_fn, alert_fn):
     batch_ok = not errors and all(
         not (r or {}).get("error") for r in results.values())
     if batch_ok:
+        # (05/12) Nhip tim ben: ghi moc poll thanh cong tung tai
+        # khoan de do duoc may len -> poll dau sau khoi dong lai.
+        try:
+            import center_heartbeat
+            for account_id in results:
+                center_heartbeat.record_poll_ok(root, account_id)
+        except Exception:  # noqa: BLE001 - nhip tim la phu
+            pass
         try:
             gen_path = Path(root) / "center_snapshot_gen.json"
             generation = 0
