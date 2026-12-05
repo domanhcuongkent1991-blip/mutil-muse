@@ -108,7 +108,8 @@ ALERT_DM_CAP_SECONDS = 6 * 3600  # tran cung 1 DM/loai/tai khoan/6 gio
 ALERT_LEVELS = ("serious", "all", "off")
 DEFAULT_ALERT_LEVEL = "serious"
 SERIOUS_CAP_STUCK_SECONDS = 3600  # muc serious: cap_stuck >60 phut moi DM
-ALERT_KINDS = ("cap_stuck", "auth", "wake_no_ack", "token_budget")
+ALERT_KINDS = ("cap_stuck", "auth", "wake_no_ack", "token_budget",
+               "heartbeat_stale", "heartbeat_gap")
 MAX_BODY_LEN = 5000  # tin nhắn ≤ 5.000 ký tự Unicode (GC-19)
 MAX_NOTE_LEN = 5000  # note ≤ 5.000 ký tự Unicode (GC-19)
 # (FIXL giai doan 1, 22/11 — Q-FIXL-06/Q-FIXL-13)
@@ -300,9 +301,94 @@ def enqueue_status(root, account_id, task_id, to_status, note=None,
     return row
 
 
+def snapshot_hash(seqs):
+    """Bam chuan cua snapshot seqs (cung cong thuc voi
+    ``center_chat_brief.chat_snapshot_hash``)."""
+    import hashlib
+    return hashlib.sha256(
+        ",".join(str(x) for x in sorted(int(x) for x in seqs)).encode()
+    ).hexdigest()[:16]
+
+
+def snapshot_dedupe_key(account_id, room, seqs, part=1):
+    """Khoa chong trung chuan sinh tu snapshot: moi duong gui tra
+    loi cung snapshot phai dung khoa nay, khong tu che khoa rieng
+    (su co 21:42/21:45 ngay 04/12/2026: hai duong gui dung hai khoa
+    khac nhau nen sinh hai cau tra loi)."""
+    return "chat:%s:%s:%s:%d" % (
+        account_id, room or "chung", snapshot_hash(seqs), int(part))
+
+
+def _snapshot_base_key(account_id, room, seqs):
+    return "chat:%s:%s:%s:" % (
+        account_id, room or "chung", snapshot_hash(seqs))
+
+
+def _read_chat_marker(root, account_id, room):
+    """Doc moc da tra loi + handled_seqs truc tiep tu file trang
+    thai chat (khong import dispatcher de tranh import vong)."""
+    data = read_json(
+        Path(root) / "center_chat_state" / ("%s.json" % account_id))
+    marker = 0
+    handled = set()
+    if isinstance(data, dict):
+        entry = (data.get("rooms") or {}).get(room or "chung")
+        if isinstance(entry, dict):
+            value = entry.get("replied_up_to_seq")
+            if isinstance(value, int) and not isinstance(value, bool):
+                marker = value
+            values = entry.get("handled_seqs")
+            if isinstance(values, list):
+                handled = {
+                    v for v in values
+                    if isinstance(v, int) and not isinstance(v, bool)}
+    return marker, handled
+
+
+def _guard_snapshot_send(root, account_id, room, seqs, wake_id,
+                         part):
+    """Kiem tra quyen so huu snapshot truoc khi ghi outbox (goi
+    trong khoa trang thai chat). Snapshot da tra loi, hoac claim
+    phong dang thuoc luot khac, thi raise ValueError — duong gui
+    tay cung bi chan nhu duong worker. Tra ve dong outbox da co
+    neu snapshot da co duong gui so huu (cung khoa chuan phan 1),
+    nguoc lai None."""
+    marker, handled = _read_chat_marker(root, account_id, room)
+    if marker >= max(seqs) or set(seqs).issubset(handled):
+        raise ValueError(
+            "snapshot %s phong %s da duoc tra loi (moc %d) — "
+            "khong gui lai" % (seqs, room or "chung", marker))
+    import center_claims
+    holder = center_claims.holder_of(
+        root, account_id, center_claims.chat_room_key(room or "chung"))
+    if holder is not None and holder.get("wake_id") is not None \
+            and wake_id != holder.get("wake_id"):
+        raise ValueError(
+            "snapshot phong %s dang thuoc luot gui khac — "
+            "khong gui song song" % (room or "chung",))
+    base_key = _snapshot_base_key(account_id, room, seqs)
+    existing, _t, _s = read_outbox(root)
+    for _n, old_row in existing:
+        if not isinstance(old_row, dict):
+            continue
+        if old_row.get("account_id") != account_id:
+            continue
+        old_key = str(old_row.get("dedupe_key") or "")
+        if not old_key.startswith(base_key):
+            continue
+        old_part = old_key[len(base_key):]
+        if int(part) == 1 and old_part == "1":
+            return old_row
+        if int(part) > 1 and old_part == str(int(part)):
+            return old_row
+    return None
+
+
 def enqueue_message(root, account_id, kind, body, task_id=None,
                     to_account=None, msg_id=None, file_id=None,
-                    room=None, alert=None, dedupe_key=None):
+                    room=None, alert=None, dedupe_key=None,
+                    snapshot_seqs=None, wake_id=None,
+                    snapshot_part=1):
     """Ghi thêm 1 dòng gửi tin vào outbox. Raise ValueError nếu dòng
     không hợp lệ (kể cả kind=giao-viec — CẤM gửi tay). Trả về dòng.
 
@@ -350,6 +436,19 @@ def enqueue_message(root, account_id, kind, body, task_id=None,
     errors = validate_message_row(row)
     if errors:
         raise ValueError("dòng outbox không hợp lệ: %s" % "; ".join(errors))
+    seqs = None
+    if snapshot_seqs is not None:
+        seqs = sorted({
+            int(s) for s in snapshot_seqs
+            if isinstance(s, int) and not isinstance(s, bool)})
+        if not seqs:
+            raise ValueError("snapshot_seqs rong — khong gui")
+        row["snapshot_seqs"] = seqs
+        # Khoa chuan tu snapshot cho duong tra loi; duong bien nhan
+        # giu khoa rieng cua no nhung van qua kiem tra moc/claim.
+        if dedupe_key is None or str(dedupe_key).startswith("chat:"):
+            dedupe_key = snapshot_dedupe_key(
+                account_id, room, seqs, part=snapshot_part)
     if dedupe_key:
         row["dedupe_key"] = dedupe_key
         # (Dot 1, 28/11) Khoa chong trung theo snapshot: cung
@@ -362,12 +461,29 @@ def enqueue_message(root, account_id, kind, body, task_id=None,
         # theo khoa, trung dinh dang duong khong khoa.
         row["msg_id"] = "m-" + hashlib.sha256(
             dedupe_key.encode("utf-8")).hexdigest()[:12]
-        existing, _t, _s = read_outbox(root)
-        for _n, old_row in existing:
-            if isinstance(old_row, dict) and old_row.get("msg_id") == row["msg_id"]:
-                return old_row
-    append_jsonl(outbox_path(root), row, mode=0o600)
-    return row
+
+    def _append_guarded():
+        if seqs is not None:
+            owned = _guard_snapshot_send(
+                root, account_id, room, seqs, wake_id, snapshot_part)
+            if owned is not None:
+                return owned
+        if dedupe_key:
+            existing, _t, _s = read_outbox(root)
+            for _n, old_row in existing:
+                if isinstance(old_row, dict) and old_row.get("msg_id") == row["msg_id"]:
+                    return old_row
+        append_jsonl(outbox_path(root), row, mode=0o600)
+        return row
+
+    if seqs is not None:
+        # Kiem tra moc/claim va append trong cung mot lan giu khoa
+        # trang thai chat: hai duong gui tranh cung snapshot thi
+        # chi mot duong ghi duoc dong (05/12, su co 04/12).
+        import center_state_lock
+        with center_state_lock.chat_state_lock(root, account_id):
+            return _append_guarded()
+    return _append_guarded()
 
 
 def validate_typing_row(row):
@@ -847,7 +963,8 @@ def _alert_paths(root, alert_kind):
     chết; trường ``alert`` trong dòng file vẫn là wake_no_ack.
     """
     directory = Path(root) / "center"
-    if alert_kind in ("cap_stuck", "wake_no_ack", "token_budget"):
+    if alert_kind in ("cap_stuck", "wake_no_ack", "token_budget",
+                      "heartbeat_stale", "heartbeat_gap"):
         # token_budget dung chung file cap de tab Canh bao hien co
         # thay duoc; truong alert trong dong van la token_budget.
         return (directory / "cap_alerts.jsonl",
@@ -936,6 +1053,11 @@ def _alert_duration_seconds(detail, entry, now):
     """Thời lượng kẹt suy từ detail/entry để xét cap_stuck >60p."""
     if isinstance(detail, dict):
         wait = _numeric(detail.get("wait_seconds"))
+        if wait is None:
+            # (05/12) Canh bao nhip tim mang age_seconds/gap_seconds.
+            wait = _numeric(detail.get("age_seconds"))
+        if wait is None:
+            wait = _numeric(detail.get("gap_seconds"))
         if wait is not None:
             return wait
         consec = _numeric(detail.get("consec_cycles"))
@@ -1368,6 +1490,30 @@ def _flush_locked(root, account_id=None, config=None, log_fn=None,
         return stats
     stats["pending"] = len(pending)
     line_no, row = pending[0]
+    # (05/12) Phong thu tang flush: dong tra loi snapshot ma mot
+    # dong truoc do cung khoa chuan phan 1 da so huu thi bo dong
+    # sau (dead-letter), khong day tin trung len hub — bao ca
+    # dong cu ghi truoc khi co kiem tra luc enqueue.
+    row_key = str(row.get("dedupe_key") or "")
+    if row.get("kind") == "hoi" and row_key.startswith("chat:") \
+            and row_key.rsplit(":", 1)[-1] == "1":
+        base_key = row_key[: -len("1")]
+        earlier_owned = any(
+            isinstance(old, dict)
+            and old.get("account_id") == account_id
+            and str(old.get("dedupe_key") or "") == base_key + "1"
+            for old_no, old in rows if old_no < line_no)
+        if earlier_owned:
+            write_dead_letter(
+                root, account_id, line_no, row, None,
+                "snapshot_duplicate")
+            save_cursor(cursor_file, line_no)
+            stats["cursor_after"] = line_no
+            stats["dropped"] += 1
+            log_fn("center_outbox account=%s: bo dong %d trung "
+                   "snapshot (khoa %s), da ghi dead-letter"
+                   % (account_id, line_no, base_key))
+            return stats
     # (Dot 1, 28/11) Validator truoc khi POST: dong sai schema (thieu
     # msg_id/body...) vao dead-letter ngay, khong de _post_row nem
     # KeyError lap lai khoa ca hang cho.
@@ -1706,6 +1852,13 @@ def main(argv=None):
     parser.add_argument("--wake-id", default=None,
                         help="ma luot danh thuc (khoa chong trung "
                              "trang thai)")
+    parser.add_argument("--snapshot-seqs", default=None,
+                        help="snapshot seqs cua luot tra loi, phan "
+                             "cach bang dau phay; outbox kiem tra moc "
+                             "da tra loi + claim truoc khi ghi")
+    parser.add_argument("--snapshot-part", type=int, default=1,
+                        help="so thu tu phan cua cau tra loi gop "
+                             "(mac dinh 1)")
     parser.add_argument("--typing", action="store_true",
                         help="tín hiệu 'đang trả lời' (v0.6.0, T3h): "
                              "ghi 1 dòng typing vào outbox (cần "
@@ -1764,11 +1917,19 @@ def main(argv=None):
                 return 2
             body = _read_body_file(args.body_file) \
                 if args.body_file is not None else ""
+            snapshot_seqs = None
+            if args.snapshot_seqs:
+                snapshot_seqs = [
+                    int(part) for part in args.snapshot_seqs.split(",")
+                    if part.strip()]
             enqueue_message(args.root, args.account_id, args.message_kind,
                             body, task_id=args.task_id,
                             to_account=args.to_account,
                             file_id=args.file_id, room=args.room,
-                            dedupe_key=args.dedupe_key)
+                            dedupe_key=args.dedupe_key,
+                            snapshot_seqs=snapshot_seqs,
+                            wake_id=args.wake_id,
+                            snapshot_part=args.snapshot_part)
         else:
             enqueue_status(args.root, args.account_id, args.task_id,
                            args.status, note=args.note,

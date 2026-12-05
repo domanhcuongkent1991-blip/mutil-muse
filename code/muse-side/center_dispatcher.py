@@ -356,6 +356,26 @@ def _check_boot(root, account_id, deps, now, log_fn, alert_fn):
         return []
     is_first = not isinstance(marker, dict)
     atomic_write_json(marker_path, {"boot_id": boot_id, "at": now_iso()})
+    # (05/12) Nhip tim ben: ghi boot moi + khoang trong ke tu
+    # plan_done cuoi cua boot truoc; khoang trong vuot nguong thi
+    # canh bao qua duong chung (ton trong muc canh bao + cooldown).
+    try:
+        import center_heartbeat
+        transition = center_heartbeat.record_boot(
+            root, account_id, boot_id, now=now)
+        gap = (transition or {}).get("gap_seconds")
+        if gap is not None and gap > center_heartbeat.STALE_AFTER_SECONDS:
+            _fire_alert(
+                root, account_id, "heartbeat_gap",
+                "heartbeat-gap:%s:%s" % (account_id, boot_id),
+                "Cảnh báo: hệ thống vừa khởi động lại sau khoảng "
+                "trống vận hành %d giây (plan_done cuối của lần "
+                "khởi động trước: %s)."
+                % (int(gap), epoch_to_iso(
+                    transition.get("previous_boot_last_plan_done_at"))),
+                detail={"gap_seconds": int(gap), "boot_id": boot_id})
+    except Exception:  # noqa: BLE001 - nhip tim la phu, chu ky la chinh
+        pass
     if is_first:
         return []
     log_fn("center_dispatcher: phat hien boot moi, chay boot-scan")
@@ -1165,7 +1185,8 @@ def _sweep_blocked_chats(root, account_id, now, log_fn):
             center_outbox.enqueue_message(
                 root, account_id, "hoi", BLOCKED_RECEIPT_TEXT,
                 room=room,
-                dedupe_key="receipt:%s:%s:%s" % (account_id, room, digest))
+                dedupe_key="receipt:%s:%s:%s" % (account_id, room, digest),
+                snapshot_seqs=seqs, wake_id=info.get("wake_id"))
             sent += 1
         except Exception:  # noqa: BLE001 - bien nhan la du phong
             pass
@@ -2133,5 +2154,19 @@ def run_cycle(root, deps=None, now=None):
                 "duration_ms": int((_time.time() - started) * 1000),
             }) + "\n")
     except (OSError, ValueError):
+        pass
+    # (05/12) Nhip tim ben: ghi plan_done cho tung tai khoan de sau
+    # khoi dong lai van do duoc may len -> plan_done dau.
+    try:
+        import center_heartbeat
+        boot_id_fn = deps.get("boot_id_fn") or _read_boot_id
+        try:
+            boot_id = boot_id_fn()
+        except Exception:  # noqa: BLE001
+            boot_id = None
+        for account_id in results:
+            center_heartbeat.record_plan_done(
+                root, account_id, now=started, boot_id=boot_id)
+    except Exception:  # noqa: BLE001 - nhip tim la phu
         pass
     return {"accounts": results}

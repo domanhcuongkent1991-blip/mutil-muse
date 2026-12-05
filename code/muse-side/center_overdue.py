@@ -117,9 +117,35 @@ def scan(root, account_id=None, now=None, notify_fn=None, log_fn=None,
     reported = _load_reported(root)
     summary = {
         "checked": 0, "overdue": 0, "notified": 0, "skipped_repeat": 0,
+        "heartbeat_stale": 0,
         "date": day,
     }
     for acc in account_ids:
+        # (05/12) Canh bao doc lap khi nhip tim qua cu: hook 60s
+        # chay doc lap voi chu ky lap ke hoach, nen dispatcher ket
+        # ma hook con song thi van phat hien duoc. Duong canh bao
+        # chung ton trong muc canh bao theo tai khoan + cooldown.
+        try:
+            import center_heartbeat
+            import center_outbox
+            stale = center_heartbeat.stale_check(root, acc, now=now)
+            if stale is not None:
+                summary["heartbeat_stale"] += 1
+                center_outbox.record_alert(
+                    root, acc, "heartbeat_stale",
+                    "heartbeat-stale:%s:%s" % (
+                        acc, stale.get("boot_id") or "unknown"),
+                    "Cảnh báo: nhịp tim vận hành của tài khoản %s "
+                    "đã cũ %d giây (plan_done cuối: %s)."
+                    % (acc, int(stale["age_seconds"]),
+                       stale.get("last_plan_done_at")),
+                    detail={"age_seconds": int(stale["age_seconds"]),
+                            "last_plan_done_at":
+                                stale.get("last_plan_done_at"),
+                            "last_poll_ok_at":
+                                stale.get("last_poll_ok_at")})
+        except Exception:  # noqa: BLE001 - canh bao la phu
+            pass
         tasks = center_dispatcher.read_local_tasks(root)
         for item in tasks:
             record = item["record"]

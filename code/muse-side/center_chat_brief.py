@@ -136,14 +136,14 @@ def _sanitize_body(text):
 
 
 def chat_snapshot_hash(seqs):
-    return hashlib.sha256(
-        ",".join(str(x) for x in sorted(int(x) for x in seqs)).encode()
-    ).hexdigest()[:16]
+    return center_outbox.snapshot_hash(seqs)
 
 
 def chat_dedupe_key(account_id, room, seqs, part=1):
-    return "chat:%s:%s:%s:%d" % (
-        account_id, room, chat_snapshot_hash(seqs), int(part))
+    # Khoa chuan dung chung mot cong thuc o center_outbox (05/12):
+    # moi duong gui tra loi cung snapshot dung cung khoa nay.
+    return center_outbox.snapshot_dedupe_key(
+        account_id, room, seqs, part=part)
 
 
 def _truncate(text, limit):
@@ -466,6 +466,9 @@ def build_brief(root, account_id, room, seqs, now=None,
                  % chat_dedupe_key(account_id, room, seqs, part=1))
     lines.append("- dedupe_key phần n: tăng số cuối theo thứ tự phần")
     lines.append("- snapshot_hash: %s" % chat_snapshot_hash(seqs))
+    lines.append("- khi gửi trả lời phải truyền snapshot_seqs đúng "
+                 "snapshot lượt này kèm wake_id ở trên; outbox chặn "
+                 "snapshot đã trả lời hoặc đang thuộc lượt gửi khác")
     brief_text = "\n".join(lines)
     components = {}
     for idx, (name, start) in enumerate(component_starts):
