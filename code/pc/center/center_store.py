@@ -2953,6 +2953,14 @@ class CenterStore:
                 raise CenterError(404, "message_not_found")
             row = self._read_event_at(target)
             record = (row or {}).get("record") or {}
+            target_file_id = target.get("file_id") or (
+                (record.get("file") or {}).get("file_id")
+                if isinstance(record.get("file"), dict) else None)
+            if target_file_id:
+                _t, _f, locked_ids, _s, _c = \
+                    self._toa_soan_protected_locked()
+                if target_file_id in locked_ids:
+                    raise CenterError(409, "final_locked_message")
             task_id = record.get("task_id")
             if task_id:
                 task = self._read_tasks_locked().get(task_id) or {}
@@ -3003,6 +3011,8 @@ class CenterStore:
         with self._locked():
             events = self._read_events_locked()
             tasks = self._read_tasks_locked()
+            _t, _f, locked_ids, _s, _c = \
+                self._toa_soan_protected_locked()
             rows = []
             entries = []
             seen_names = set()
@@ -3047,10 +3057,148 @@ class CenterStore:
                     "store_dir": str(store_dir),
                     "store_is_default": (
                         store_dir == self.center_dir / "files"),
+                    "final_locked": file_id in locked_ids,
+                    "sha256": meta.get("sha256"),
                 })
             rows.sort(key=lambda item: item.get("uploaded_at") or "",
                       reverse=True)
             return rows
+
+    # -- module Toa soan (06/12/2026) -----------------------------------
+    @staticmethod
+    def _toa_soan_reader():
+        from pc.center import toa_soan_reader
+        return toa_soan_reader
+
+    def _toa_soan_files_meta_locked(self):
+        rows = []
+        seen = set()
+        for directory in self._file_dirs():
+            try:
+                entries = list(directory.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name in seen or not entry.name.endswith(
+                        ".meta.json"):
+                    continue
+                seen.add(entry.name)
+                file_id = entry.name[:-len(".meta.json")]
+                if not FILE_ID_RE.match(file_id):
+                    continue
+                meta = _read_json(entry)
+                if not isinstance(meta, dict) \
+                        or meta.get("file_id") != file_id:
+                    continue
+                rows.append({
+                    "file_id": file_id,
+                    "file_name": meta.get("file_name"),
+                    "sha256": meta.get("sha256"),
+                    "file_size": meta.get("file_size"),
+                    "uploaded_by": meta.get("uploaded_by"),
+                    "uploaded_at": meta.get("uploaded_at"),
+                    "deleted": bool(meta.get("deleted")),
+                    "content_exists": self.file_bytes_path(
+                        file_id).exists(),
+                    "recomputed_sha256": None,
+                    "text": None,
+                    "changed": False,
+                })
+        return rows
+
+    def _toa_soan_snapshot_locked(self, ledger_text_only=False):
+        """Ban chup du lieu Toa soan — CHI goi khi da giu khoa."""
+        reader = self._toa_soan_reader()
+        events = self._read_events_locked()
+        tasks = self._read_tasks_locked()
+        deleted_seqs = set()
+        for row in events:
+            if row.get("kind") == "message_deleted":
+                deleted_seqs.add(
+                    (row.get("record") or {}).get("deleted_seq"))
+        messages = []
+        for row in events:
+            if row.get("kind") != "message":
+                continue
+            record = row.get("record") or {}
+            file_meta = record.get("file")
+            messages.append({
+                "seq": row.get("seq"),
+                "msg_id": row.get("msg_id"),
+                "task_id": record.get("task_id") or row.get("task_id"),
+                "from_account": record.get("from_account"),
+                "body": record.get("body") or "",
+                "file_id": file_meta.get("file_id")
+                if isinstance(file_meta, dict) else None,
+                "created_at": record.get("created_at"),
+                "deleted": row.get("seq") in deleted_seqs,
+            })
+        files = self._toa_soan_files_meta_locked()
+        if ledger_text_only:
+            for item in files:
+                name = item.get("file_name") or ""
+                if not name.endswith("-MA-BAM-FINAL.md"):
+                    continue
+                try:
+                    item["text"] = self.file_bytes_path(
+                        item["file_id"]).read_bytes().decode("utf-8")
+                except (OSError, UnicodeDecodeError):
+                    item["text"] = None
+        seq, _floor = self._read_seq_locked(events)
+        return {"tasks": [_normalize_task(t) for t in tasks.values()],
+                "messages": messages, "files": files,
+                "latest_seq": seq}
+
+    def toa_soan_snapshot(self):
+        """Ban chup hai giai doan (thiet ke 3.2): sao chep truong can
+        thiet trong mot lan giu khoa, bam + doc noi dung ngoai khoa,
+        doi chieu lai thong tin file khong doi sau khi bam."""
+        reader = self._toa_soan_reader()
+        with self._locked():
+            snapshot = self._toa_soan_snapshot_locked()
+        for item in snapshot["files"]:
+            if item.get("deleted") or not item.get("content_exists"):
+                continue
+            if not reader._any_story_file_name(item.get("file_name")):
+                continue
+            try:
+                data = self.file_bytes_path(item["file_id"]).read_bytes()
+            except OSError:
+                item["content_exists"] = False
+                continue
+            item["recomputed_sha256"] = hashlib.sha256(data).hexdigest()
+            if len(data) <= 4 * 1024 * 1024:
+                try:
+                    item["text"] = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    item["text"] = None
+        with self._locked():
+            current = {f["file_id"]: f
+                       for f in self._toa_soan_files_meta_locked()}
+        for item in snapshot["files"]:
+            now_meta = current.get(item["file_id"])
+            if now_meta is None \
+                    or now_meta.get("sha256") != item.get("sha256") \
+                    or now_meta.get("file_size") != item.get("file_size") \
+                    or now_meta.get("deleted") != item.get("deleted"):
+                item["changed"] = True
+                item["recomputed_sha256"] = None
+        return snapshot
+
+    def _toa_soan_protected_locked(self):
+        reader = self._toa_soan_reader()
+        snapshot = self._toa_soan_snapshot_locked(ledger_text_only=True)
+        task_ids, file_ids, stories, candidates = \
+            reader.protected_sets(snapshot)
+        locked_ids = reader.locked_file_ids(snapshot)
+        return task_ids, file_ids, locked_ids, stories, candidates
+
+    def toa_soan_waiting_gates(self):
+        reader = self._toa_soan_reader()
+        with self._locked():
+            snapshot = self._toa_soan_snapshot_locked(
+                ledger_text_only=True)
+        return reader.count_waiting_gates(snapshot)
 
     def delete_file_owner(self, file_id):
         if not isinstance(file_id, str) or not FILE_ID_RE.match(file_id):
@@ -3058,6 +3206,9 @@ class CenterStore:
         with self._locked():
             if self._read_file_meta_locked(file_id) is None:
                 raise CenterError(404, "file_not_found")
+            _t, _f, locked_ids, _s, _c = self._toa_soan_protected_locked()
+            if file_id in locked_ids:
+                raise CenterError(409, "final_locked")
             events = self._read_events_locked()
             tasks = self._read_tasks_locked()
             if self._file_open_task_locked(events, tasks, file_id):
@@ -3073,7 +3224,8 @@ class CenterStore:
         """(02/12) Xoa hang loat: tung file qua delete_file_owner de
         dau xoa dong bo tung file; file bi chan/khong ton tai duoc
         ghi rieng, khong dung ca loat."""
-        result = {"deleted": [], "blocked": [], "missing": []}
+        result = {"deleted": [], "blocked": [], "missing": [],
+                  "locked": []}
         seen = set()
         for file_id in file_ids or []:
             if not isinstance(file_id, str) or file_id in seen:
@@ -3083,7 +3235,9 @@ class CenterStore:
                 self.delete_file_owner(file_id)
                 result["deleted"].append(file_id)
             except CenterError as exc:
-                if exc.error == "open_task_file":
+                if exc.error == "final_locked":
+                    result["locked"].append(file_id)
+                elif exc.error == "open_task_file":
                     result["blocked"].append(file_id)
                 else:
                     result["missing"].append(file_id)
@@ -3163,6 +3317,8 @@ class CenterStore:
         cutoff = now - timedelta(days=FILE_UNREFERENCED_MAX_AGE_DAYS)
         events = self._read_events_locked()
         referenced = self._referenced_file_ids_locked(events)
+        _t, protected_files, _l, _s, _c = \
+            self._toa_soan_protected_locked()
         deleted = 0
         kept = 0
         freed = 0
@@ -3185,7 +3341,7 @@ class CenterStore:
             if not FILE_ID_RE.match(entry.name):
                 continue
             file_id = entry.name
-            if file_id in referenced:
+            if file_id in referenced or file_id in protected_files:
                 kept += 1
                 continue
             stamp = None
@@ -3429,9 +3585,21 @@ class CenterStore:
         open_task_ids = {
             tid for tid, task in tasks.items()
             if task.get("status") not in TERMINAL_STATUSES}
+        protected_tasks, protected_files, _l, _s, _c = \
+            self._toa_soan_protected_locked()
         for row in events:
             stamp = parse_iso_timestamp(row.get("at"))
             too_old = stamp is not None and stamp < cutoff
+            row_file_id = ((row.get("record") or {}).get("file")
+                           or {}).get("file_id") \
+                if isinstance((row.get("record") or {}).get("file"),
+                              dict) else None
+            row_protected = (
+                (row.get("task_id") or (row.get("record") or {}).get(
+                    "task_id")) in protected_tasks
+                or row_file_id in protected_files)
+            if row_protected:
+                too_old = False
             # (Dot 2 HUB-03/04, 28/11) Cat theo tuoi cung phai qua
             # watermark va khong cat su kien cua viec dang mo.
             if too_old and watermark is not None \
@@ -3443,7 +3611,8 @@ class CenterStore:
                 too_old = False
             over_count = over_budget > 0 \
                 and row["seq"] <= watermark \
-                and row_task not in open_task_ids
+                and row_task not in open_task_ids \
+                and not row_protected
             if too_old or over_count:
                 cut.append(row)
                 if over_count:
@@ -3519,6 +3688,8 @@ class CenterStore:
         cut_refs = self._referenced_file_ids_locked(cut)
         files_deleted = 0
         for file_id in sorted(cut_refs - kept_refs):
+            if file_id in protected_files:
+                continue
             existed = (self.file_bytes_path(file_id).exists()
                        or self._file_meta_path(file_id).exists())
             self._delete_file_pair_locked(file_id)
@@ -3605,6 +3776,13 @@ class CenterStore:
                           if task.get("status") not in TERMINAL_STATUSES]
             if open_tasks:
                 raise CenterError(409, "open_tasks_exist")
+            _t, _f, _l, story_count, candidate_count = \
+                self._toa_soan_protected_locked()
+            if story_count or candidate_count:
+                raise CenterError(
+                    409, "story_data_protected",
+                    detail={"stories": story_count,
+                            "candidates": candidate_count})
             events = self._read_events_locked()
             seq, _floor = self._read_seq_locked(events)
             messages = [row for row in events
@@ -3703,12 +3881,20 @@ class CenterStore:
             now = datetime.now(timezone.utc)
         with self._locked():
             tasks = self._read_tasks_locked()
+            protected_tasks, _f, _l, _s, _c = \
+                self._toa_soan_protected_locked()
             terminal = {
                 tid: task for tid, task in tasks.items()
-                if task.get("status") in TERMINAL_STATUSES}
+                if task.get("status") in TERMINAL_STATUSES
+                and tid not in protected_tasks}
+            kept_story = sum(
+                1 for tid, task in tasks.items()
+                if task.get("status") in TERMINAL_STATUSES
+                and tid in protected_tasks)
             if not terminal:
                 return {"tasks_archived": 0, "tasks_remaining": len(tasks),
-                        "archive_file": None}
+                        "archive_file": None,
+                        "tasks_kept_story": kept_story}
             stamp_tag = now.strftime("%Y%m%d-%H%M%S")
             self.archive_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -3751,7 +3937,8 @@ class CenterStore:
             return {"tasks_archived": len(terminal),
                     "tasks_remaining": len(remaining),
                     "archive_file": archive_path.name,
-                    "latest_seq": seq}
+                    "latest_seq": seq,
+                    "tasks_kept_story": kept_story}
 
     def store_total_bytes(self):
         """Tong dung luong kho file (tinh nhanh, giu khoa) — dung cho

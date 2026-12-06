@@ -2049,6 +2049,8 @@ def _bg_overlay_css():
 
 
 APP_CSS += "\n" + _bg_overlay_css() + "\n"
+from pc.ui.ui_toa_soan_css import TOA_SOAN_CSS as _TOA_SOAN_CSS
+APP_CSS += "\n" + _TOA_SOAN_CSS + "\n"
 
 APP_JS = """
 // Làm tươi fragment: polling, dừng khi tab ẩn, backoff khi mất kết nối,

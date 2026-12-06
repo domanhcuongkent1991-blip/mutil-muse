@@ -16,6 +16,16 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.3.0 — 06/12/2026
+
+- Module Toà soạn bản đầu: trang danh sách truyện, chi tiết
+  truyện (3 cổng duyệt, bảng chương, sổ liên tục, điểm tắc),
+  trang đọc chương và biểu mẫu Ý tưởng mới tạo việc giao tổng
+  biên; mục Toà soạn trong điều hướng kèm huy hiệu cổng đang
+  chờ chủ nhân. Bảo vệ dữ liệu truyện: bản chốt đã khóa không
+  xóa được, truyện đã nhận diện được miễn lưu trữ việc đã đóng
+  và dọn kho, đặt lại dữ liệu bị chặn khi còn dữ liệu truyện.
+
 ## 1.2.2 — 04/12/2026
 
 - Thanh trên hiện "Mutil Agent · <phiên bản>" ở mọi màn hình,
