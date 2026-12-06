@@ -88,6 +88,10 @@ _ROUTE_CENTER_VIEW_SECRET = re.compile(
     r"^/center/accounts/([A-Za-z0-9\-_]+)/view-secret(/execute)?$")
 # Trung tâm (v0.2.5, T3b): chu nhan tai file dinh kem ve (GET).
 _ROUTE_CENTER_FILE = re.compile(r"^/center/files/(f-[0-9a-f]{12})$")
+_ROUTE_TOA_SOAN_DETAIL = re.compile(
+    r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)$")
+_ROUTE_TOA_SOAN_CHAPTER = re.compile(
+    r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)/chuong/([0-9]{3})$")
 
 
 def _parse_int_pct(raw, field):
@@ -1034,6 +1038,18 @@ class UiApp:
         if match:
             return self._handle_center_task_detail(
                 request, session, match.group(1))
+        if path == "/toa-soan" and request.method == "GET":
+            return self._handle_toa_soan_list(request, session)
+        if path == "/toa-soan/y-tuong-moi":
+            return self._handle_toa_soan_form(request, session)
+        match = _ROUTE_TOA_SOAN_CHAPTER.match(path)
+        if match and request.method == "GET":
+            return self._handle_toa_soan_chapter(
+                request, session, match.group(1), match.group(2))
+        match = _ROUTE_TOA_SOAN_DETAIL.match(path)
+        if match and request.method == "GET":
+            return self._handle_toa_soan_detail(
+                request, session, match.group(1))
         if path == "/bots/new":
             return self._handle_bot_new(request, session)
         if path == "/accounts" and request.method == "GET":
@@ -1315,7 +1331,8 @@ class UiApp:
             params["tab"], len(open_list),
             center_health.get("overdue_tasks", 0),
             center_unread_total=sum(_center_unread.values()),
-            center_has_mention=bool(_center_mention))
+            center_has_mention=bool(_center_mention),
+            toa_soan_waiting=self._toa_soan_waiting())
         # Hàng chip trạng thái gateway/receiver (đợt mẫu rẻ Hades):
         # tính 1 lần, dùng chung cho cả 3 đường return.
         chips_html = self._status_chips_html()
@@ -2562,6 +2579,217 @@ class UiApp:
                 center_values=values)
         return self._with_security(Response.redirect(
             "/center/tasks/%s" % task_id))
+
+    # -- module Toa soan (06/12/2026) ----------------------------------
+    def _toa_soan_view(self):
+        from pc.center import toa_soan_reader
+        store = self._center_store()
+        snapshot = store.toa_soan_snapshot()
+        return toa_soan_reader, snapshot
+
+    def _toa_soan_names(self):
+        names = {}
+        try:
+            account_map = ui_store.read_accounts(
+                self.root).get("accounts") or {}
+            for account_id, record in account_map.items():
+                names[account_id] = (
+                    record.get("display_name") or account_id)
+        except Exception:
+            pass
+        return names
+
+    def _toa_soan_waiting(self):
+        try:
+            store = self._center_store()
+            seq = store.latest_seq()
+            cached = getattr(self, "_toa_soan_waiting_cache", None)
+            if cached and cached[0] == seq:
+                return cached[1]
+            waiting = store.toa_soan_waiting_gates()
+            self._toa_soan_waiting_cache = (seq, waiting)
+            return waiting
+        except Exception:
+            return 0
+
+    def _handle_toa_soan_list(self, request, session):
+        from pc.ui import ui_toa_soan_pages
+        reader, snapshot = self._toa_soan_view()
+        data = reader.list_stories(snapshot)
+        page = ui_toa_soan_pages.list_page_html(
+            data, session["csrf_token"], self._toa_soan_names(),
+            toa_soan_waiting=self._toa_soan_waiting())
+        return self._with_security(Response.html(200, page))
+
+    def _handle_toa_soan_detail(self, request, session, slug):
+        from pc.ui import ui_toa_soan_pages
+        reader, snapshot = self._toa_soan_view()
+        view = reader.build_story_view(snapshot, slug)
+        if view is None:
+            return self._not_found(session)
+        page = ui_toa_soan_pages.detail_page_html(
+            view, session["csrf_token"], self._toa_soan_names(),
+            toa_soan_waiting=self._toa_soan_waiting())
+        return self._with_security(Response.html(200, page))
+
+    def _handle_toa_soan_chapter(self, request, session, slug,
+                                 number_text):
+        from pc.ui import ui_toa_soan_pages
+        reader, snapshot = self._toa_soan_view()
+        view = reader.build_story_view(snapshot, slug)
+        if view is None:
+            return self._not_found(session)
+        number = int(number_text)
+        chapter = None
+        for item in view["chapters"] + view["over_chapters"]:
+            if item["number"] == number:
+                chapter = item
+                break
+        if chapter is None:
+            return self._not_found(session)
+        files_by_id = {f["file_id"]: f for f in snapshot["files"]}
+        wanted = (request.query.get("file") or [""])[0]
+        chosen = None
+        if wanted and center_store.FILE_ID_RE.match(wanted):
+            allowed = {b["file_id"] for b in chapter.get("versions")
+                       if b}
+            if chapter.get("final_file"):
+                allowed.add(chapter["final_file"]["file_id"])
+            if wanted in allowed:
+                chosen = files_by_id.get(wanted)
+        if chosen is None:
+            brief = chapter.get("final_file") \
+                or chapter.get("current_file")
+            if brief:
+                chosen = files_by_id.get(brief["file_id"])
+        story_text = None
+        brief_text = ""
+        read_error = None
+        if chosen is None:
+            read_error = "Chưa có file chương."
+        elif chosen.get("text") is None:
+            read_error = "File không đọc được dạng chữ."
+        else:
+            story_text, brief_text = reader.split_brief(
+                chosen["text"])
+        page = ui_toa_soan_pages.chapter_page_html(
+            view, chapter, chosen, story_text, brief_text,
+            session["csrf_token"], self._toa_soan_names(),
+            toa_soan_waiting=self._toa_soan_waiting(),
+            read_error=read_error)
+        return self._with_security(Response.html(200, page))
+
+    def _handle_toa_soan_form(self, request, session):
+        from pc.center import toa_soan_reader
+        from pc.ui import ui_toa_soan_pages
+        store = self._center_store()
+        accounts = self._center_assignable()
+        if request.method == "GET":
+            preferred_roles = {
+                "leader": "muse-chinh",
+                "outline": "muse-1996",
+                "writer": "muse-1992-a",
+                "checker": "muse-buikhatnhu",
+            }
+            allowed = {account_id for account_id, _ in accounts}
+            defaults = {
+                key: account_id if account_id in allowed else ""
+                for key, account_id in preferred_roles.items()
+            }
+            page = ui_toa_soan_pages.form_page_html(
+                accounts, session["csrf_token"], values=defaults,
+                dedupe_token=secrets.token_hex(16),
+                toa_soan_waiting=self._toa_soan_waiting())
+            return self._with_security(Response.html(200, page))
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        values = {key: request.form_value(key).strip()
+                  for key in ("title", "idea", "genre", "chapters",
+                              "due", "leader", "outline", "writer",
+                              "checker", "dedupe_token")}
+        errors = {}
+        title = values["title"]
+        if not title or len(title) > 120 or "|" in title \
+                or "TOASOAN" in title:
+            errors["title"] = "Tên truyện tạm không hợp lệ."
+        if not values["idea"] or len(values["idea"]) > 4000:
+            errors["idea"] = "Ý tưởng cốt lõi không hợp lệ."
+        if len(values["genre"]) > 120:
+            errors["genre"] = "Thể loại dự kiến quá dài."
+        try:
+            chapters = int(values["chapters"])
+            if chapters < 1 or chapters > 16:
+                raise ValueError
+        except ValueError:
+            chapters = 10
+            errors["chapters"] = "Số chương phải từ 1 đến 16."
+        due_at = None
+        if not values["due"]:
+            errors["due"] = "Hạn bàn giao là bắt buộc."
+        else:
+            due_at = self._parse_center_due(values["due"] + "T23:59")
+            if due_at is None:
+                errors["due"] = "Hạn bàn giao không hợp lệ."
+            elif datetime.fromisoformat(due_at).date() < datetime.now(
+                    timezone(timedelta(hours=7))).date():
+                errors["due"] = "Hạn bàn giao không được ở quá khứ."
+        allowed = {aid for aid, _ in accounts}
+        for key in ("leader", "outline", "writer", "checker"):
+            if values[key] not in allowed:
+                errors[key] = "Tài khoản không hợp lệ."
+        if not values["dedupe_token"]:
+            errors["title"] = "Thiếu mã chống trùng, tải lại trang."
+        slug = toa_soan_reader.slugify(title)
+        client_key = "toa-soan-" + values["dedupe_token"][:48]
+        if "title" not in errors:
+            for existing in store.list_tasks().values():
+                match = toa_soan_reader.PARENT_TITLE_RE.match(
+                    existing.get("title") or "")
+                if match and match.group(1) == slug \
+                        and existing.get("client_key") != client_key:
+                    errors["title"] = (
+                        "Tên truyện tạo trùng mã truyện đã có, "
+                        "hãy đổi tên truyện tạm.")
+                    break
+        if errors:
+            page = ui_toa_soan_pages.form_page_html(
+                accounts, session["csrf_token"], values=values,
+                errors=errors, dedupe_token=values["dedupe_token"],
+                toa_soan_waiting=self._toa_soan_waiting())
+            return self._with_security(Response.html(400, page))
+        body_lines = [
+            "Yêu cầu viết truyện theo quy ước Toà soạn.",
+            "Ý tưởng cốt lõi: %s" % values["idea"],
+            "Thể loại dự kiến: %s" % (values["genre"] or "—"),
+            "Quy mô dự kiến: %d chương" % chapters,
+            "TONG-CHUONG: %d" % chapters,
+            "Slug: %s" % slug,
+            "Tổng biên (trưởng nhóm): %s" % values["leader"],
+            "Giàn khung và kiểm vòng đầu: %s" % values["outline"],
+            "Viết: %s" % values["writer"],
+            "Kiểm độc lập: %s" % values["checker"],
+            "Người kiểm phải khác người viết và khác tổng biên; "
+            "kiểm vòng đầu do tổng biên hoặc vai giàn khung làm.",
+        ]
+        task_title = "TOASOAN %s | %s" % (slug, title)
+        try:
+            _task, _dup = store.create_task(
+                caller="owner", title=task_title,
+                body="\n".join(body_lines), kind="viet",
+                assigned_to=[values["leader"]],
+                leader_account=values["leader"], due_at=due_at,
+                client_key=client_key)
+        except center_store.CenterError:
+            page = ui_toa_soan_pages.form_page_html(
+                accounts, session["csrf_token"], values=values,
+                errors={"title": "Không tạo được việc, thử lại sau."},
+                dedupe_token=values["dedupe_token"],
+                toa_soan_waiting=self._toa_soan_waiting())
+            return self._with_security(Response.html(400, page))
+        return self._with_security(Response.redirect(
+            "/toa-soan/%s" % slug))
 
     def _handle_center_task_detail(self, request, session, task_id):
         if request.method != "GET":

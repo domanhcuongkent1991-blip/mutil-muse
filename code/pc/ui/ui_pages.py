@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.2.2"
+APP_VERSION = "1.3.0"
 
 
 def _browser_title(title):
@@ -121,7 +121,7 @@ def _one_decimal(value):
 
 
 def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
-           theme="light", active_nav=""):
+           theme="light", active_nav="", toa_soan_waiting=0):
     """Khung trang đầy đủ: CSS/JS từ /static (cùng nguồn).
 
     ``csrf_token`` (token của phiên) được gắn vào form đăng xuất;
@@ -236,7 +236,8 @@ def layout(title, body, csrf_token=None, show_topbar=True, body_class="",
         ) % (sidebar_toggle, esc(APP_NAME), esc(APP_VERSION),
              esc(title), theme_toggle, csrf_input)
         if "has-tabs" not in body_class.split():
-            sidebar = sidebar_nav_html(active_nav)
+            sidebar = sidebar_nav_html(
+                active_nav, toa_soan_waiting=toa_soan_waiting)
     classes = body_class
     if sidebar:
         classes = (classes + " has-sidebar").strip()
@@ -519,6 +520,11 @@ _NAV_ICONS = {
                  'aria-hidden="true"><circle cx="12" cy="12" r="3"/>'
                  '<path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3'
                  'M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>'),
+    "toa-soan": ('<svg width="20" height="20" viewBox="0 0 24 24" '
+                 'fill="none" stroke="currentColor" stroke-width="2" '
+                 'aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h13v16'
+                 'H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h13"/>'
+                 "</svg>"),
 }
 
 # Nhóm thanh bên: (tên nhóm, [(khóa, nhãn, href, là-tab?)]).
@@ -526,6 +532,7 @@ _SIDEBAR_GROUPS = (
     ("Điều hành", (("all", "Tất cả", "/?tab=all", True),
                    ("center", "Trung tâm", "/?tab=center", True),
                    ("chat", "Chat", "/?tab=chat", True),
+                   ("toa-soan", "Toà soạn", "/toa-soan", False),
                    ("alerts", "Cảnh báo", "/?tab=alerts", True))),
     ("Kênh", (("zalo", "Zalo", "/?tab=zalo", True),
               ("telegram", "Telegram", "/?tab=telegram", True))),
@@ -536,8 +543,11 @@ _SIDEBAR_GROUPS = (
 
 
 def _nav_badges(key, open_alert_count, overdue_task_count,
-                center_unread_total, center_has_mention):
+                center_unread_total, center_has_mention,
+                toa_soan_waiting=0):
     badge = ""
+    if key == "toa-soan" and toa_soan_waiting:
+        badge = ' <span class="badge">%d</span>' % toa_soan_waiting
     if key == "alerts" and open_alert_count:
         badge = ' <span class="badge">%d</span>' % open_alert_count
     if key == "center" and overdue_task_count:
@@ -555,7 +565,7 @@ def _nav_badges(key, open_alert_count, overdue_task_count,
 
 def sidebar_nav_html(active_key, open_alert_count=0,
                      overdue_task_count=0, center_unread_total=0,
-                     center_has_mention=False):
+                     center_has_mention=False, toa_soan_waiting=0):
     """Thanh bên + thanh đáy mobile render phía máy chủ (link thường,
     không chuyển trang bằng JS).
 
@@ -574,7 +584,7 @@ def sidebar_nav_html(active_key, open_alert_count=0,
         for key, label, href, is_tab in items:
             badge = _nav_badges(key, open_alert_count,
                                 overdue_task_count, center_unread_total,
-                                center_has_mention)
+                                center_has_mention, toa_soan_waiting)
             icon = ('<span class="tab-icon">%s</span>'
                     % _NAV_ICONS.get(key, ""))
             label_html = '<span class="tab-label">%s</span>' % esc(label)
@@ -619,12 +629,13 @@ def sidebar_nav_html(active_key, open_alert_count=0,
 
 
 def tabs_nav_html(active_tab, open_alert_count=0, overdue_task_count=0,
-                  center_unread_total=0, center_has_mention=False):
+                  center_unread_total=0, center_has_mention=False,
+                  toa_soan_waiting=0):
     """Điều hướng của trang chính (GĐ1: thanh bên + thanh đáy thay
     thanh tab ngang; giữ tên hàm + hợp đồng huy hiệu cũ)."""
     return sidebar_nav_html(active_tab, open_alert_count,
                             overdue_task_count, center_unread_total,
-                            center_has_mention)
+                            center_has_mention, toa_soan_waiting)
 
 
 def node_toggle_form_html(key, collapsed, csrf_token, next_url):
@@ -2072,7 +2083,8 @@ def center_fragment_html(tasks, accounts, health, filters,
     chat_lead = (
         '<p class="center-chat-lead"><a href="/?tab=chat">'
         "Mở khung chat →</a>%s · "
-        '<a href="/center/files">Kho file →</a></p>' % chat_badge)
+        '<a href="/center/files">Kho file →</a> · '
+        '<a href="/toa-soan">Toà soạn →</a></p>' % chat_badge)
     # Nut xoa viec da xong ngay tai danh sach viec (chu nhan yeu cau
     # 02/12/2026): dung lai duong luu tru viec da dong (giu ban luu
     # tru de tra cuu, viec dang mo khong bi cham), chi hien khi co
@@ -3234,6 +3246,10 @@ def center_files_page_html(files, csrf_token, account_names,
         when_text = format_day_time(when) if when is not None else "—"
         if item.get("deleted"):
             state = "Đã xóa"
+        elif item.get("final_locked"):
+            state = "Bản chốt — đã khóa"
+            if item.get("sha256"):
+                state += " (%s)" % str(item["sha256"])[:8]
         elif item.get("open_task_id"):
             state = "Đang gắn việc đang mở"
         else:
@@ -3243,12 +3259,12 @@ def center_files_page_html(files, csrf_token, account_names,
             name_html = '<a href="/center/files/%s">%s</a>' % (
                 esc(file_id), name_html)
         delete_cell = ""
-        if not item.get("deleted"):
+        if not item.get("deleted") and not item.get("final_locked"):
             delete_cell = (
                 '<button class="small" type="submit" name="delete_one" '
                 'value="%s">Xóa</button>' % esc(file_id))
         checkbox = ""
-        if not item.get("deleted"):
+        if not item.get("deleted") and not item.get("final_locked"):
             checkbox = ('<input type="checkbox" name="file_ids" '
                         'value="%s" aria-label="Chọn file %s">'
                         % (esc(file_id),
