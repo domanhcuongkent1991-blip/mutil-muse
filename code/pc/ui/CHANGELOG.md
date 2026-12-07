@@ -16,6 +16,24 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.3.4 — 07/12/2026
+
+- Sửa nhãn thanh đáy mobile gãy 2 dòng (quyết chủ nhân 17:59 ngày
+  07/12/2026): rút gap `.bottomnav` 4px xuống 2px và padding
+  `.bottom-link` 6px 2px xuống 4px 1px; giả lập Chromium vẫn gãy
+  nên giảm font xuống 10px chỉ ở màn ≤360px. Kết quả đo bằng
+  Chromium thật: ở 360px cả 6 nhãn vừa 1 dòng, huy hiệu số không
+  che chữ, chiều cao thanh đáy giữ 66px; ở 390px "Cảnh báo" hết
+  gãy, "Trung tâm" vẫn gãy 2 dòng (thiếu ~1,3px ở 12px). Bước 3
+  (tự quyết 18:17 ngày 07/12/2026, chủ nhân cho phép test thử +
+  tự quyết): giảm font xuống 11px ở màn ≤390px; đo lại bằng
+  Chromium thật (phông Liberation, tương đương Roboto trên điện
+  thoại): ở 390px cả 6 nhãn vừa 1 dòng ("Trung tâm" 11px ~53,2px
+  < ngân sách 56,7px), huy hiệu không che chữ, thanh đáy giữ
+  66px, không tràn ngang. Lưu ý: phông Noto Sans trên máy ảo
+  (rộng hơn Roboto ~1px) thì "Trung tâm" ở 390px vẫn 2 dòng;
+  điện thoại thật là vòng phán quyết cuối.
+
 ## 1.3.3 — 07/12/2026
 
 - Sửa lỗi biểu mẫu Ý tưởng mới chặn truyện dài: ô "Quy mô dự kiến
