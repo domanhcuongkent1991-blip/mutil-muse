@@ -599,6 +599,9 @@ def make_handler(ctx):
             Duong dan (parts = path.split("/")):
               /v1/center/<account>/tasks                len 5 -> tao viec
               /v1/center/<account>/tasks/<id>/status   len 7 -> doi trang thai
+              /v1/center/<account>/tasks/<id>/update   len 7 -> sua viec (1.4.0)
+              /v1/center/<account>/tasks/<id>/delete   len 7 -> xoa mem (1.4.0)
+              /v1/center/<account>/tasks/<id>/restore  len 7 -> khoi phuc (1.4.0)
               /v1/center/<account>/messages            len 5 -> gui tin
               /v1/center/<account>/files               len 5 -> tai file len
               /v1/center/<account>/typing              len 5 -> tin hieu
@@ -610,7 +613,8 @@ def make_handler(ctx):
             task_id = None
             if endpoint == "tasks" and len(parts) == 7:
                 task_id = parts[5]
-                if parts[6] != "status":
+                if parts[6] not in ("status", "update", "delete",
+                                    "restore"):
                     self._send_json(404, {"error": "not_found"})
                     self._center_log("none", "tasks", 404)
                     return
@@ -679,8 +683,19 @@ def make_handler(ctx):
                 elif endpoint == "typing":
                     self._center_typing(account_id, payload, store)
                 elif task_id is not None:
-                    self._center_status(account_id, task_id, payload,
-                                        store)
+                    action = parts[6]
+                    if action == "status":
+                        self._center_status(account_id, task_id, payload,
+                                            store)
+                    elif action == "update":
+                        self._center_task_update(account_id, task_id,
+                                                 payload, store)
+                    elif action == "delete":
+                        self._center_task_delete(account_id, task_id,
+                                                 payload, store)
+                    elif action == "restore":
+                        self._center_task_restore(account_id, task_id,
+                                                  payload, store)
                 else:
                     self._center_create(account_id, payload, store)
             except Exception as exc:  # noqa: BLE001 - chi log ten lop loi
@@ -868,6 +883,186 @@ def make_handler(ctx):
                 task, duplicate = center.change_status(
                     task_id, payload.get("to_status"), account_id, role,
                     note, payload.get("client_key"))
+            except store.CenterError as exc:
+                self._center_error(account_id, "tasks", exc)
+                return
+            self._send_json(200, {"task_id": task["task_id"],
+                                  "status": task["status"],
+                                  "duplicate": duplicate})
+            self._center_log(account_id, "tasks", 200,
+                             extra="duplicate=%s" % duplicate)
+
+        def _center_task_role(self, account_id, task, store):
+            """(1.4.0) Suy vai cho 3 route sua/xoa/khoi phuc: kiem
+            assigned_from TRUOC assigned_to (§3.7) — tai khoan tu
+            giao viec cho chinh minh van la nguoi giao, khong bi
+            chan 403. Tra "assigned_from" / "assigned_to" / None."""
+            if account_id == task.get("assigned_from"):
+                return "assigned_from"
+            if account_id in store._as_assignee_list(
+                    task.get("assigned_to")):
+                return "assigned_to"
+            return None
+
+        def _center_task_update(self, account_id, task_id, payload,
+                                store):
+            """POST /v1/center/<account>/tasks/<id>/update (1.4.0):
+            sua title/body/due_at. Chi assigned_from; assigned_to
+            -> 403 not_allowed_to_edit; khong phai 2 vai -> 403
+            not_assignee. R6 cho title/body/note."""
+            if not isinstance(task_id, str) \
+                    or not store.TASK_ID_RE.match(task_id):
+                self._send_json(400, {"error": "bad_task_id"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            note = payload.get("note")
+            fields = {}
+            for key in ("title", "body", "due_at"):
+                if key in payload:
+                    fields[key] = payload.get(key)
+            for text in (fields.get("title"), fields.get("body"), note):
+                if isinstance(text, str) \
+                        and store.find_secret_like(text) is not None:
+                    self._send_json(400,
+                                    {"error": "blocked_secret_pattern"})
+                    self._center_log(account_id, "tasks", 400,
+                                     extra="r6_blocked")
+                    return
+            center = store.CenterStore(ctx.root)
+            task = center.get_task(task_id)
+            if task is None:
+                self._send_json(404, {"error": "task_not_found"})
+                self._center_log(account_id, "tasks", 404)
+                return
+            role = self._center_task_role(account_id, task, store)
+            if role is None:
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_assignee"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if role != "assigned_from":
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_allowed_to_edit"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if not isinstance(payload.get("client_key"), str) \
+                    or not payload.get("client_key").strip():
+                self._send_json(400, {"error": "missing_client_key"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            try:
+                task, duplicate = center.update_task(
+                    task_id, account_id, role, fields, note,
+                    payload.get("client_key"))
+            except store.CenterError as exc:
+                self._center_error(account_id, "tasks", exc)
+                return
+            self._send_json(200, {"task_id": task["task_id"],
+                                  "status": task["status"],
+                                  "duplicate": duplicate})
+            self._center_log(account_id, "tasks", 200,
+                             extra="duplicate=%s" % duplicate)
+
+        def _center_task_delete(self, account_id, task_id, payload,
+                                store):
+            """POST /v1/center/<account>/tasks/<id>/delete (1.4.0):
+            xoa mem viec. Chi assigned_from; assigned_to -> 403
+            not_allowed_to_delete. Ly do lay tu note/reason, bat
+            buoc (store kiem note_required). R6 cho ly do."""
+            if not isinstance(task_id, str) \
+                    or not store.TASK_ID_RE.match(task_id):
+                self._send_json(400, {"error": "bad_task_id"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            reason = payload.get("reason")
+            if reason is None:
+                reason = payload.get("note")
+            if isinstance(reason, str) \
+                    and store.find_secret_like(reason) is not None:
+                self._send_json(400,
+                                {"error": "blocked_secret_pattern"})
+                self._center_log(account_id, "tasks", 400,
+                                 extra="r6_blocked")
+                return
+            center = store.CenterStore(ctx.root)
+            task = center.get_task(task_id)
+            if task is None:
+                self._send_json(404, {"error": "task_not_found"})
+                self._center_log(account_id, "tasks", 404)
+                return
+            role = self._center_task_role(account_id, task, store)
+            if role is None:
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_assignee"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if role != "assigned_from":
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_allowed_to_delete"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if not isinstance(payload.get("client_key"), str) \
+                    or not payload.get("client_key").strip():
+                self._send_json(400, {"error": "missing_client_key"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            try:
+                task, duplicate = center.delete_task(
+                    task_id, account_id, role, reason,
+                    payload.get("client_key"))
+            except store.CenterError as exc:
+                self._center_error(account_id, "tasks", exc)
+                return
+            self._send_json(200, {"task_id": task["task_id"],
+                                  "status": task["status"],
+                                  "duplicate": duplicate})
+            self._center_log(account_id, "tasks", 200,
+                             extra="duplicate=%s" % duplicate)
+
+        def _center_task_restore(self, account_id, task_id, payload,
+                                 store):
+            """POST /v1/center/<account>/tasks/<id>/restore (1.4.0):
+            khoi phuc viec da-xoa. Chi assigned_from; assigned_to
+            -> 403 not_allowed_to_restore. R6 cho note."""
+            if not isinstance(task_id, str) \
+                    or not store.TASK_ID_RE.match(task_id):
+                self._send_json(400, {"error": "bad_task_id"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            note = payload.get("note")
+            if isinstance(note, str) \
+                    and store.find_secret_like(note) is not None:
+                self._send_json(400,
+                                {"error": "blocked_secret_pattern"})
+                self._center_log(account_id, "tasks", 400,
+                                 extra="r6_blocked")
+                return
+            center = store.CenterStore(ctx.root)
+            task = center.get_task(task_id)
+            if task is None:
+                self._send_json(404, {"error": "task_not_found"})
+                self._center_log(account_id, "tasks", 404)
+                return
+            role = self._center_task_role(account_id, task, store)
+            if role is None:
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_assignee"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if role != "assigned_from":
+                self._send_json(403, {"error": "forbidden",
+                                      "code": "not_allowed_to_restore"})
+                self._center_log(account_id, "tasks", 403)
+                return
+            if not isinstance(payload.get("client_key"), str) \
+                    or not payload.get("client_key").strip():
+                self._send_json(400, {"error": "missing_client_key"})
+                self._center_log(account_id, "tasks", 400)
+                return
+            try:
+                task, duplicate = center.restore_task(
+                    task_id, account_id, role, note,
+                    payload.get("client_key"))
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)
                 return

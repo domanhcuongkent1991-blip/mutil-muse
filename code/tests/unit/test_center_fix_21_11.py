@@ -550,8 +550,10 @@ class TestRegressionAndGuards(FixFixture):
         self.assertEqual(summary["cap_consec"], 0)
 
     def test_terminal_statuses_and_lease_unchanged(self):
+        # (1.4.0, B5) TERMINAL_STATUSES them "da-xoa" theo thiet ke
+        # da duyet; lease/cap van giu nguyen.
         self.assertEqual(center_dispatcher.TERMINAL_STATUSES,
-                         ("da-xac-nhan", "huy"))
+                         ("da-xac-nhan", "huy", "da-xoa"))
         self.assertEqual(center_claims.LEASE_SECONDS, 900)
         self.assertEqual(center_dispatcher.WORKER_CAP_PER_ACCOUNT, 2)
         self.assertEqual(center_dispatcher.CAP_STUCK_ALERT_AFTER_CYCLES, 3)

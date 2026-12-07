@@ -540,6 +540,65 @@ def enqueue_typing(root, account_id, room, started_at=None,
     return row
 
 
+def _report_done_rounds(root, account_id, task_id):
+    """Quet cac vong bao-xong da ghi cho (account, task).
+
+    Tra ve dict {so_vong: {"key": dedupe_key, "max_line": int}}.
+    Khoa cu khong hau to (truoc ban sua 07/12/2026) tinh la vong 1.
+    Khoa khong dung dang chuan (vd khoa tay ":vong2" dung o
+    seq 5156) duoc bo qua — chung la khoa rieng, khong va cham
+    voi khoa ":vN" nen khong anh huong viec dem vong."""
+    base = "report-done:%s:%s" % (account_id, task_id)
+    rounds = {}
+    rows, _total, _corrupt = read_outbox(root)
+    for line_no, row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get("dedupe_key") or "")
+        if key == base:
+            number, canonical = 1, base
+        elif key.startswith(base + ":v"):
+            suffix = key[len(base) + 2:]
+            if not suffix.isdigit():
+                continue
+            number, canonical = int(suffix), key
+        else:
+            continue
+        entry = rounds.get(number)
+        if entry is None or line_no > entry["max_line"]:
+            rounds[number] = {"key": canonical, "max_line": line_no}
+    return rounds
+
+
+def _report_done_dedupe_key(root, account_id, task_id):
+    """Khoa chong trung bao-xong theo vong (07/12/2026, sua khoa
+    co dinh nuot vong 2 — seq 5156, muse-buikhatnhu).
+
+    Moi vong bao la mot khoa rieng:
+    ``report-done:<tai khoan>:<ma viec>:v<N>``. Vong 2 co cung
+    noi dung phieu voi vong 1 van phai qua (chung cu that:
+    seq 5151 ghi "noi dung phieu khong doi") nen chi bam noi
+    dung bao cao la KHONG du — phai danh so vong.
+
+    Goi lai cung vong khi dong vong do CHUA day len hub (dong
+    nam sau con tro day) thi TAI DUNG khoa vong do: goi lai
+    truoc khi day chi la thu lai, khong phai vong moi — vong
+    moi chi co sau khi vong truoc da len hub va viec bi tra
+    lai (tra lai tren hub doi vong truoc phai toi hub truoc).
+    Nho vay tinh idempotent goi-lai-cung-vong (28/11) van
+    giu nguyen: goi report_done 2 lan lien nhau (chua flush)
+    tra ve cung msg_id, khong ghi dong moi."""
+    base = "report-done:%s:%s" % (account_id, task_id)
+    rounds = _report_done_rounds(root, account_id, task_id)
+    if not rounds:
+        return base + ":v1"
+    latest = max(rounds)
+    cursor = load_cursor(_cursor_path(root, account_id))["line"]
+    if rounds[latest]["max_line"] > cursor:
+        return rounds[latest]["key"]
+    return base + ":v%d" % (latest + 1)
+
+
 def report_done(root, account_id, task_id, report_body, note=None,
                 to_account=None, file_id=None, wake_id=None):
     """Báo xong thật (doc 10 §6.4 + V3-GC-01): ghi LIỀN NHAU trong
@@ -548,15 +607,22 @@ def report_done(root, account_id, task_id, report_body, note=None,
     (status_row, message_row).
 
     (v0.2.5) ``file_id``: dinh kem file vao tin bao-cao (file phai
-    tai len hub truoc)."""
+    tai len hub truoc).
+
+    (07/12/2026) Khoa chong trung theo vong
+    (``_report_done_dedupe_key``): moi vong bao mot khoa
+    ``report-done:<acc>:<task>:v<N>`` — vong sau khong bi khoa
+    vong truoc chan nua; goi lai cung vong truoc khi day thi
+    tai dung khoa cu (khong sinh bao cao trung)."""
+    dedupe_key = _report_done_dedupe_key(root, account_id, task_id)
     status_row = enqueue_status(
         root, account_id, task_id, "da-bao-xong", note=note,
-        dedupe_key="report-done:%s:%s" % (account_id, task_id),
+        dedupe_key=dedupe_key,
         wake_id=wake_id)
     message_row = enqueue_message(
         root, account_id, "bao-cao", report_body, task_id=task_id,
         to_account=to_account, file_id=file_id,
-        dedupe_key="report-done:%s:%s" % (account_id, task_id))
+        dedupe_key=dedupe_key)
     return status_row, message_row
 
 

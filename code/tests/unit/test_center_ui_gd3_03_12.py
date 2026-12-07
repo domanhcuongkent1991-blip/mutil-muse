@@ -7,7 +7,8 @@ Phạm vi: thẻ sức khỏe, danh sách việc dạng thẻ, form tạo việc
 tròn chữ cái theo màu tài khoản, bong bóng tin ngắn tối đa 62%
 desktop, tin dài thành thẻ báo cáo tối đa 860px + khối mono mã
 băm + nút Sao chép + đọc toàn màn hình; đóng băng hợp đồng
-DOM/JS chat GĐ0 (23 id + data-* + selector), CSP nghiêm, token
+DOM/JS chat GĐ0 (21 id + data-* + selector — 23 id tru 2 id
+center-due-change/center-due-set da nghi huu theo P2-3), CSP nghiêm, token
 GĐ1 áp được, vùng bấm >= 40px, tương phản bề mặt đặc >= 4,5:1.
 
 unittest, stdlib-only.
@@ -167,18 +168,28 @@ class TestCreateAndDetailGd3(unittest.TestCase):
         self.assertIn("Việc con một", html)
         self.assertIn("person-card", html)
         self.assertIn("history-card", html)
-        self.assertIn('id="center-due-change"', html)
+        # (P2-3, 07/12/2026) Form doi han duy nhat la "Sua viec":
+        # o "Han xong" (center-edit-due), khong con form /due rieng.
+        self.assertIn('id="center-edit-due"', html)
+        self.assertNotIn("/center/tasks/t-1/due", html)
+        self.assertNotIn("center-due-change", html)
         self.assertIn("center-chat-box--static", html)
         self.assertIn("msg--report", html)
         self.assertNotIn('style="', html)
 
-    def test_detail_parent_link_and_due_set(self):
+    def test_detail_parent_link_and_no_due_form_at_da_bao_xong(self):
+        # (P2-3, 07/12/2026) Viec da-bao-xong khong co form doi han
+        # nao (ca /due lan "Sua viec"): doi han o trang thai nay
+        # luon loi 409 task_closed nen khong hien form chet.
         html = ui_pages.center_task_detail_html(
             _task(parent_task_id="t-0", status="da-bao-xong"), [],
             NAMES, "tok", [], NOW)
         self.assertIn("Việc con của", html)
         self.assertIn('href="/center/tasks/t-0"', html)
-        self.assertIn('id="center-due-set"', html)
+        self.assertNotIn('id="center-due-set"', html)
+        self.assertNotIn("/center/tasks/t-1/due", html)
+        self.assertNotIn("Đổi hạn", html)
+        self.assertNotIn("Sửa việc", html)
         self.assertIn('id="center-note-return"', html)
 
 
@@ -292,13 +303,17 @@ class TestChatTabGd3(unittest.TestCase):
         self.assertNotIn("Đổi phòng sẽ mất file đã chọn", html)
         self.assertNotIn('style="', html)
 
-    def test_all_23_contract_ids_in_source(self):
+    def test_all_21_contract_ids_in_source(self):
+        # (P2-3, 07/12/2026) 23 id GĐ0 tru 2 id da nghi huu
+        # (center-due-change/center-due-set theo form /due rieng)
+        # = 21 id; o han duy nhat nay la center-edit-due (khong
+        # nam trong hop dong GĐ0, kiem o test P2-3).
         source = (REPO_ROOT / "pc" / "ui" / "ui_pages.py").read_text(
             encoding="utf-8")
         for element_id in (
                 "center-account", "center-body", "center-chat",
-                "center-chat-box", "center-due", "center-due-change",
-                "center-due-set", "center-hoi-body", "center-hoi-file",
+                "center-chat-box", "center-due",
+                "center-hoi-body", "center-hoi-file",
                 "center-kind", "center-new-pill", "center-note-reject",
                 "center-note-return", "center-q",
                 "center-scroll-bottom", "center-sender-filter",

@@ -30,7 +30,7 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # Form HTML va kiem tra server deu lay so nay lam chuan duy nhat.
 MAX_CHAPTERS = 200
 MAX_CHILD_TASKS = 20
-TERMINAL_STATUSES = ("da-xac-nhan", "huy")
+TERMINAL_STATUSES = ("da-xac-nhan", "huy", "da-xoa")
 GATE_ORDER = ("A", "B", "C")
 
 
@@ -411,9 +411,9 @@ def _gate_states(story):
     warnings = []
     for code in GATE_ORDER:
         group = [t for t in story.gate_tasks.get(code) or []
-                 if t.get("status") != "huy"]
+                 if t.get("status") not in ("huy", "da-xoa")]
         cancelled = [t for t in story.gate_tasks.get(code) or []
-                     if t.get("status") == "huy"]
+                     if t.get("status") in ("huy", "da-xoa")]
         if len(group) > 1:
             states[code] = {"state": "trung-viec-cong",
                             "label": "Trùng việc cổng",
@@ -474,7 +474,7 @@ def _check_results(story, number):
     results = []
     ever = False
     for task, low, high in covering:
-        if task.get("status") == "huy":
+        if task.get("status") in ("huy", "da-xoa"):
             continue
         assignees = _assignees(task)
         for msg in story.messages:
@@ -538,8 +538,10 @@ def _latest_note(task):
 def _chapter_view(story, number, ledger, ledger_broken, gate_passed):
     warnings = []
     tasks = story.chapter_tasks.get(number) or []
-    live_tasks = [t for t in tasks if t.get("status") != "huy"]
-    cancelled_tasks = [t for t in tasks if t.get("status") == "huy"]
+    live_tasks = [t for t in tasks
+                  if t.get("status") not in ("huy", "da-xoa")]
+    cancelled_tasks = [t for t in tasks
+                       if t.get("status") in ("huy", "da-xoa")]
     task = live_tasks[0] if live_tasks else None
     if len(live_tasks) > 1:
         warnings.append("trung viec chuong")
@@ -648,6 +650,10 @@ def _chapter_view(story, number, ledger, ledger_broken, gate_passed):
     elif official_final is not None or finals:
         status_key, status_label = "co-final-chua-khoa", \
             "Có FINAL, chưa đủ điều kiện khóa"
+    elif cancelled_tasks and not live_tasks \
+            and all(t.get("status") == "da-xoa"
+                    for t in cancelled_tasks):
+        status_key, status_label = "viec-bi-xoa", "Việc bị xóa"
     elif cancelled_tasks and not live_tasks:
         status_key, status_label = "viec-bi-huy", "Việc bị hủy"
     elif has_file and not live_tasks:
@@ -690,6 +696,7 @@ def _chapter_view(story, number, ledger, ledger_broken, gate_passed):
         "cho-truong-nhom-khoa": "Truong nhom tai FINAL va cap nhat so",
         "thieu-file": "Nguoi viet tai file chuong dung quy uoc",
         "viec-bi-huy": "Truong nhom tao viec thay the",
+        "viec-bi-xoa": "Truong nhom tao viec thay the",
         "thieu-viec-chuong": "Truong nhom tao viec chuong",
         "kiem-xung-dot": "Truong nhom xu ly ket qua kiem xung dot",
         "co-final-chua-khoa": "Bo sung dieu kien khoa con thieu",

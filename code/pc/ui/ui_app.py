@@ -69,6 +69,15 @@ _ROUTES_CENTER_TASK_REASSIGN = re.compile(
     r"^/center/tasks/(t-[0-9a-f]{12})/reassign$")
 _ROUTES_CENTER_TASK_DUE = re.compile(
     r"^/center/tasks/(t-[0-9a-f]{12})/due$")
+# (1.4.0) Sua/xoa viec: form sua + xoa mem + khoi phuc + xoa han.
+_ROUTES_CENTER_TASK_UPDATE = re.compile(
+    r"^/center/tasks/(t-[0-9a-f]{12})/update$")
+_ROUTES_CENTER_TASK_DELETE = re.compile(
+    r"^/center/tasks/(t-[0-9a-f]{12})/delete$")
+_ROUTES_CENTER_TASK_RESTORE = re.compile(
+    r"^/center/tasks/(t-[0-9a-f]{12})/restore$")
+_ROUTES_CENTER_TASK_HARD_DELETE = re.compile(
+    r"^/center/tasks/(t-[0-9a-f]{12})/hard-delete$")
 # GC-E05 (T3m): route moi /api/tasks/<id>/due — cung handler dat/doi
 # han nhu tren (de dung ten theo thiet ke v0.6.0).
 _ROUTES_API_TASK_DUE = re.compile(
@@ -1030,6 +1039,22 @@ class UiApp:
         if match:
             return self._handle_center_task_set_due(
                 request, session, match.group(1))
+        match = _ROUTES_CENTER_TASK_UPDATE.match(path)
+        if match:
+            return self._handle_center_task_update(
+                request, session, match.group(1))
+        match = _ROUTES_CENTER_TASK_DELETE.match(path)
+        if match:
+            return self._handle_center_task_soft_delete(
+                request, session, match.group(1))
+        match = _ROUTES_CENTER_TASK_RESTORE.match(path)
+        if match:
+            return self._handle_center_task_restore(
+                request, session, match.group(1))
+        match = _ROUTES_CENTER_TASK_HARD_DELETE.match(path)
+        if match:
+            return self._handle_center_task_hard_delete(
+                request, session, match.group(1))
         match = _ROUTES_API_BOT_RETRY_DEAD.match(path)
         if match:
             return self._handle_retry_dead(
@@ -1184,7 +1209,8 @@ class UiApp:
     _VALID_VIEWS = ("open", "history")
     _VALID_STATUSES = ("", "new", "fetched", "sent", "failed", "dead")
     _VALID_CENTER_STATUSES = ("", "moi", "da-nhan", "dang-lam",
-                              "da-bao-xong", "da-xac-nhan", "huy")
+                              "da-bao-xong", "da-xac-nhan", "huy",
+                              "da-xoa")
     _VALID_CENTER_KINDS = ("", "app", "nghien-cuu", "viet", "vanhanh",
                            "khac")
 
@@ -2941,9 +2967,29 @@ class UiApp:
         dat han cho viec chua co han (Q-V040-3, nut "Dat han") hoac
         DOI han da dat (GC-E05, nut "Doi han"). Chi chu nhan tren
         UI; khong cho xoa han ve null (Q-V060-37); han moi phai o
-        tuong lai, sai thi 400 cau tieng Viet, khong ghi gi."""
+        tuong lai, sai thi 400 cau tieng Viet, khong ghi gi.
+
+        (P2-3, 07/12/2026) Form /due rieng da bo khoi trang chi
+        tiet — form "Sua viec" (/update) la duong doi han duy
+        nhat tren giao dien. Handler nay giu lai de tuong thich
+        nguoc: POST cu (form cu/bookmark/API) van luu dung;
+        GET tren URL UI redirect ve trang chi tiet."""
         if request.method != "POST":
-            return self._method_not_allowed(session)
+            # (P2-3) GET tren URL UI /center/tasks/<id>/due (link
+            # cu/bookmark): ve trang chi tiet thay vi 405 — form
+            # doi han nay o form "Sua viec". API /api/tasks/<id>/due
+            # giu 405 nhu cu.
+            if request.path.startswith("/api/"):
+                return self._method_not_allowed(session)
+            store = self._center_store()
+            task = store.get_task(task_id)
+            if task is None:
+                return self._not_found(session)
+            anchor = ("#center-edit-due"
+                      if task.get("status") in
+                      ("moi", "da-nhan", "dang-lam") else "")
+            return self._with_security(Response.redirect(
+                "/center/tasks/%s%s" % (task_id, anchor)))
         if not self._csrf_ok(request, session):
             return self._csrf_error(session)
         store = self._center_store()
@@ -2965,6 +3011,14 @@ class UiApp:
                 "due_in_past": "Hạn xong phải ở tương lai.",
                 "due_already_set": "Việc này đã có hạn rồi.",
                 "bad_due_at": "Hạn xong không đúng định dạng ngày giờ.",
+                "task_closed": ("Việc đã báo xong hoặc đã đóng nên "
+                                "không đổi được hạn — trả về Đang làm "
+                                "trước rồi đổi."),
+                "child_due_exceeds_parent": ("Hạn việc con không được "
+                                             "vượt hạn việc mẹ."),
+                "parent_due_before_child": ("Hạn việc mẹ không được "
+                                            "sớm hơn hạn muộn nhất "
+                                            "của việc con."),
                 "bad_transition": ("Việc đã xong hoặc đã hủy nên "
                                    "không đổi được hạn."),
             }.get(exc.error, "Không đặt được hạn: %s" % exc.error)
@@ -2977,6 +3031,219 @@ class UiApp:
                         None, old_due, due_at, "ok", task_id=task_id)
         return self._with_security(Response.redirect(
             "/center/tasks/%s" % task_id))
+
+    def _handle_center_task_update(self, request, session, task_id):
+        """POST /center/tasks/<id>/update (1.4.0) — sua title/body/
+        due_at qua update_task (duong duy nhat doi han). Chi chu
+        nhan tren UI."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        store = self._center_store()
+        task = store.get_task(task_id)
+        if task is None:
+            return self._not_found(session)
+        title = (request.form_value("title") or "").strip()
+        body = request.form_value("body") or ""
+        due_raw = request.form_value("due_at") or ""
+        note = request.form_value("note") or None
+        if not title:
+            return self._center_error_page(
+                session, task_id, "Tiêu đề không được để trống.")
+        fields = {"title": title, "body": body}
+        if due_raw.strip():
+            due_at = self._parse_center_due(due_raw)
+            if due_at is None:
+                return self._center_error_page(
+                    session, task_id,
+                    "Hạn xong không đúng định dạng ngày giờ.")
+            fields["due_at"] = due_at
+        elif task.get("due_at") is not None:
+            return self._center_error_page(
+                session, task_id,
+                "Không được xóa hạn xong về trống — muốn bỏ hạn thì "
+                "hủy việc và tạo lại.")
+        for text in (title, body, note):
+            if text:
+                label = center_store.find_secret_like(text)
+                if label is not None:
+                    return self._center_error_page(
+                        session, task_id,
+                        "Nội dung giống mẫu secret (%s) — không được "
+                        "ghi secret (TS2)." % label)
+        try:
+            store.update_task(
+                task_id, "owner", "owner", fields,
+                note=note, client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            message = {
+                "slug_immutable": ("Không được đổi slug/mã truyện "
+                                   "trong tiêu đề."),
+                "task_closed": ("Việc đã báo xong hoặc đã đóng nên "
+                                "không sửa được — trả về Đang làm "
+                                "trước rồi sửa."),
+                "due_in_past": "Hạn xong phải ở tương lai.",
+                "child_due_exceeds_parent": ("Hạn việc con không được "
+                                             "vượt hạn việc mẹ."),
+                "parent_due_before_child": ("Hạn việc mẹ không được "
+                                            "sớm hơn hạn muộn nhất "
+                                            "của việc con."),
+                "note_required": ("Sửa tiêu đề việc mẹ Toà soạn cần "
+                                  "ghi rõ lý do."),
+                "due_null_forbidden": "Không được xóa hạn xong về trống.",
+                "client_key_conflict": ("Yêu cầu sửa này trùng khóa "
+                                        "với nội dung khác."),
+                "blocked_secret_pattern": ("Nội dung giống mẫu secret "
+                                           "— không được ghi secret."),
+            }.get(exc.error, "Không sửa được việc: %s" % exc.error)
+            return self._center_error_page(session, task_id, message)
+        self._audit(request.client_ip, "center_task_update", None,
+                    None, None, "ok", task_id=task_id)
+        return self._with_security(Response.redirect(
+            "/center/tasks/%s" % task_id))
+
+    def _handle_center_task_soft_delete(self, request, session, task_id):
+        """POST /center/tasks/<id>/delete (1.4.0) — xoa mem viec.
+        Ly do bat buoc. Chi chu nhan tren UI."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        reason = (request.form_value("reason")
+                  or request.form_value("note") or "").strip()
+        if not reason:
+            return self._center_error_page(
+                session, task_id, "Xóa việc cần ghi rõ lý do.")
+        label = center_store.find_secret_like(reason)
+        if label is not None:
+            return self._center_error_page(
+                session, task_id,
+                "Lý do giống mẫu secret (%s) — không được ghi secret "
+                "(TS2)." % label)
+        store = self._center_store()
+        task = store.get_task(task_id)
+        if task is None:
+            return self._not_found(session)
+        before = task.get("status")
+        try:
+            store.delete_task(task_id, "owner", "owner", reason,
+                              client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            message = {
+                "already_deleted": "Việc này đã bị xóa rồi.",
+                "task_closed": "Việc đã đóng nên không xóa được.",
+                "has_live_children": ("Việc mẹ còn việc con đang sống "
+                                      "— xử lý việc con trước."),
+                "final_locked": ("Truyện đã có bản FINAL / qua cổng C "
+                                 "nên không được xóa."),
+                "note_required": "Xóa việc cần ghi rõ lý do.",
+            }.get(exc.error, "Không xóa được việc: %s" % exc.error)
+            return self._center_error_page(session, task_id, message)
+        self._audit(request.client_ip, "center_task_soft_delete", None,
+                    before, "da-xoa", "ok", task_id=task_id)
+        return self._with_security(Response.redirect(
+            "/center/tasks/%s" % task_id))
+
+    def _handle_center_task_restore(self, request, session, task_id):
+        """POST /center/tasks/<id>/restore (1.4.0) — khoi phuc
+        viec da-xoa ve trang thai truoc khi xoa. Chi chu nhan."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        note = request.form_value("note") or None
+        if note:
+            label = center_store.find_secret_like(note)
+            if label is not None:
+                return self._center_error_page(
+                    session, task_id,
+                    "Ghi chú giống mẫu secret (%s) — không được ghi "
+                    "secret (TS2)." % label)
+        store = self._center_store()
+        task = store.get_task(task_id)
+        if task is None:
+            return self._not_found(session)
+        before = task.get("status")
+        try:
+            restored, _dup = store.restore_task(
+                task_id, "owner", "owner", note,
+                client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            message = {
+                "not_deleted": "Chỉ khôi phục được việc đã xóa mềm.",
+                "parent_task_not_found": ("Việc mẹ không còn nữa nên "
+                                          "không khôi phục được việc "
+                                          "con."),
+                "final_locked": ("Truyện đã có bản FINAL / qua cổng C "
+                                 "nên không được khôi phục."),
+            }.get(exc.error, "Không khôi phục được việc: %s" % exc.error)
+            return self._center_error_page(session, task_id, message)
+        self._audit(request.client_ip, "center_task_restore", None,
+                    before, restored.get("status"), "ok", task_id=task_id)
+        return self._with_security(Response.redirect(
+            "/center/tasks/%s" % task_id))
+
+    def _handle_center_task_hard_delete(self, request, session, task_id):
+        """GET/POST /center/tasks/<id>/hard-delete (1.4.0) — xoa han
+        viec, CHI qua UI, CHI tu da-xoa, xac nhan 2 lop: checkbox
+        + go dung task_id + CSRF. Khong co API/receiver."""
+        store = self._center_store()
+        task = store.get_task(task_id)
+        if task is None:
+            return self._not_found(session)
+        if task.get("status") != "da-xoa":
+            return self._center_error_page(
+                session, task_id,
+                "Chỉ xóa hẳn được việc đã xóa mềm trước.")
+        if request.method == "GET":
+            events = store.read_events()
+            file_count = len({
+                (row.get("record") or {}).get("file", {})
+                .get("file_id")
+                for row in events
+                if row.get("kind") == "message"
+                and (row.get("task_id") == task_id)
+                and isinstance((row.get("record") or {}).get("file"),
+                               dict)
+                and (row.get("record") or {}).get("file", {})
+                .get("file_id")})
+            children_count = sum(
+                1 for item in store.list_tasks().values()
+                if item.get("parent_task_id") == task_id)
+            return self._with_security(Response.html(
+                200,
+                ui_pages.center_task_hard_delete_confirm_html(
+                    task, session["csrf_token"], children_count,
+                    file_count)))
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        if request.form_value("confirm") != "yes":
+            return self._center_error_page(
+                session, task_id,
+                "Chưa tick xác nhận hiểu việc này sẽ bị xóa vĩnh viễn.")
+        if (request.form_value("task_id_confirm") or "").strip() \
+                != task_id:
+            return self._center_error_page(
+                session, task_id,
+                "Mã việc gõ vào không khớp — chưa xóa gì cả.")
+        try:
+            store.hard_delete_task(task_id, "owner", "owner")
+        except center_store.CenterError as exc:
+            message = {
+                "not_deleted": "Chỉ xóa hẳn được việc đã xóa mềm.",
+                "final_locked": ("Truyện đã có bản FINAL / qua cổng C "
+                                 "nên không được xóa."),
+                "has_children": ("Việc mẹ còn việc con chưa xóa hẳn — "
+                                 "xóa hẳn từng việc con trước, từ lá "
+                                 "lên gốc."),
+            }.get(exc.error, "Không xóa hẳn được việc: %s" % exc.error)
+            return self._center_error_page(session, task_id, message)
+        self._audit(request.client_ip, "center_task_hard_delete", None,
+                    "da-xoa", None, "ok", task_id=task_id)
+        return self._with_security(Response.redirect("/?tab=center"))
 
     def _handle_center_message(self, request, session):
         """POST /center/messages: CHỈ tin hoi của chủ nhân (ngoại lệ

@@ -44,7 +44,7 @@ from muse_common import (
 )
 
 OVERDUE_TOLERANCE_SECONDS = 900  # dung sai 15 phút (SUY LUẬN — V2-NS-07)
-TERMINAL_STATUSES = ("da-xac-nhan", "huy")
+TERMINAL_STATUSES = ("da-xac-nhan", "huy", "da-xoa")
 
 
 def _default_log(message):

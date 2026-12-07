@@ -37,6 +37,10 @@ Q-FIX-01). Cap kẹt ≥3 chu kỳ liên tiếp (~55s) hoặc assignee chậm
 >5 phút trên việc đang mở -> alert (file ``center/cap_alerts.jsonl``
 + DM kind="hoi" qua outbox trực tiếp, dedup 30 phút/đợt; hết kẹt
 thì re-arm); trạng thái bền ``center/cap_stuck_state.json``.
+Việc mẹ có việc con mới cập nhật trong 60 phút (hoặc báo cáo
+bao-cao gắn việc mẹ trong 60 phút) được miễn cảnh báo chậm
+(07/12/2026): assignee của việc mẹ báo tiến triển qua việc con,
+không qua reported_by của việc mẹ.
 
 Nhanh chat (v0.6.0, T3h — DESIGN §3.9, doc 10 §6.6): ``plan_chat_
 for_account`` lap ke hoach tra loi tin ``hoi`` theo 10 dieu kien
@@ -141,7 +145,7 @@ def sort_wake_candidates(candidates, wake_fail_counts, account_id):
 
     return sorted(candidates, key=key)
 POISON_MAX_FAILURES = 3  # worker lỗi giống nhau >=3 lần -> unknown
-TERMINAL_STATUSES = ("da-xac-nhan", "huy")
+TERMINAL_STATUSES = ("da-xac-nhan", "huy", "da-xoa")
 
 
 def _default_log(message):
@@ -264,7 +268,7 @@ def _sync_terminal_states(root, account_id, tasks, log_fn):
         status = record.get("status")
         if status == "da-xac-nhan":
             stage = "confirmed"
-        elif status == "huy":
+        elif status in ("huy", "da-xoa"):
             stage = "cancelled"
         else:
             continue
@@ -1670,6 +1674,10 @@ def record_chat_stuck_alerts(root, stuck, now=None, notify_fn=None):
 
 CAP_STUCK_ALERT_AFTER_CYCLES = 3  # ≥3 chu kỳ liên tiếp thì bắn alert
 SLOW_ASSIGNEE_SECONDS = 300  # assignee >5 phút chưa báo thì chậm
+# (07/12/2026) Việc mẹ được miễn cảnh báo chậm khi còn tiến triển:
+# việc con mới cập nhật (không tính việc con đã hủy) hoặc báo cáo
+# bao-cao gắn việc mẹ trong 60 phút gần nhất thì chưa coi là chậm.
+PARENT_PROGRESS_WINDOW_SECONDS = 3600
 
 
 def _cap_state_path(root):
@@ -1770,22 +1778,91 @@ def _reset_cap_stuck(root, account_id):
     _clear_alert_dedup(root, "cap_stuck", "cap_stuck|%s" % account_id)
 
 
-def _check_slow_assignees(root, account_id, own, now, log_fn):
+def _latest_child_update_epoch(tasks, parent_task_id):
+    """Mốc cập nhật mới nhất của các việc con (không tính việc con
+    đã hủy — hủy không phải tiến triển). Trả về epoch hoặc None."""
+    latest = None
+    for item in tasks or []:
+        record = item.get("record") or {}
+        if record.get("parent_task_id") != parent_task_id:
+            continue
+        if record.get("status") in ("huy", "da-xoa"):
+            continue
+        updated = record.get("updated_at")
+        epoch = iso_to_epoch(updated) if isinstance(updated, str) else None
+        if epoch is not None and (latest is None or epoch > latest):
+            latest = epoch
+    return latest
+
+
+def _latest_bao_cao_epoch(root, task_id):
+    """Mốc bao-cao mới nhất gắn 1 việc (tin kind bao-cao trong
+    center_messages.jsonl). Trả về epoch hoặc None."""
+    latest = None
+    for entry in read_messages_for_task(root, task_id):
+        record = entry.get("record") or {}
+        if record.get("kind") != "bao-cao":
+            continue
+        created = record.get("created_at") or entry.get("at")
+        epoch = iso_to_epoch(created) if isinstance(created, str) else None
+        if epoch is not None and (latest is None or epoch > latest):
+            latest = epoch
+    return latest
+
+
+def _parent_has_recent_progress(root, tasks, parent_task_id, now,
+                                window=PARENT_PROGRESS_WINDOW_SECONDS):
+    """Việc mẹ còn tiến triển trong ``window`` giây gần nhất không?
+    Tiến triển = việc con mới cập nhật, hoặc báo cáo bao-cao gắn
+    việc mẹ. Chỉ đọc tin khi không có việc con mới cập nhật (đường
+    tin là đường hiếm, tránh đọc center_messages.jsonl mỗi chu kỳ
+    cho việc mẹ đang có con làm việc)."""
+    latest_child = _latest_child_update_epoch(tasks, parent_task_id)
+    if latest_child is not None and now - latest_child <= window:
+        return True
+    latest_report = _latest_bao_cao_epoch(root, parent_task_id)
+    return latest_report is not None and now - latest_report <= window
+
+
+def _check_slow_assignees(root, account_id, own, now, log_fn,
+                          all_tasks=None):
     """Assignee chậm (S2-e phía Muse): trên mỗi việc đang mở của
     mình, assignee nào chưa báo xong quá 5 phút (tính từ lần đầu
     thấy việc đó mở + người đó chưa báo trong chu kỳ này — mốc
     first-seen lưu theo (việc, tài khoản) trong cap_stuck_state)
     thì bắn 1 alert (dedup 30 phút/đợt). Người đã báo / việc không
     còn mở thì dọn mốc + xóa dedup (re-arm). Không đổi luật P2:
-    việc KHÔNG tự chốt khi thiếu người, chỉ cảnh báo."""
+    việc KHÔNG tự chốt khi thiếu người, chỉ cảnh báo.
+
+    (07/12/2026) Việc mẹ được miễn: assignee của việc mẹ báo tiến
+    triển qua việc con (hoặc qua báo cáo bao-cao gắn việc mẹ), không
+    qua reported_by của việc mẹ — reported_by của việc mẹ chỉ có tên
+    khi toàn bộ cây việc xong. Việc mẹ còn tiến triển trong 60 phút
+    thì không đặt mốc chậm, không bắn alert; mốc chậm cũ (nếu có)
+    được dọn như việc đã báo (vòng dọn cuối hàm). Hết 60 phút không
+    tiến triển thì đồng hồ 5 phút chạy lại từ đầu và alert kêu như
+    việc lá."""
     state = _load_cap_state(root)
     first_seen = state.get("slow_first_seen") or {}
     if not isinstance(first_seen, dict):
         first_seen = {}
     changed = False
     live_keys = set()
+    visible = all_tasks if all_tasks is not None else own
+    child_parents = set()
+    for item in visible:
+        parent_id = (item.get("record") or {}).get("parent_task_id")
+        if isinstance(parent_id, str) and parent_id:
+            child_parents.add(parent_id)
     for item in own:
         record = item["record"]
+        if item["task_id"] in child_parents and \
+                _parent_has_recent_progress(
+                    root, visible, item["task_id"], now):
+            # Việc mẹ còn tiến triển: bỏ qua, không đặt mốc chậm.
+            # Khóa (việc, tài khoản) vắng khỏi live_keys nên vòng
+            # dọn cuối hàm xóa mốc cũ + re-arm dedup.
+            continue
         reported = set(_reported_by_list(record.get("reported_by")))
         for assignee in _assignee_list(record.get("assigned_to")):
             if assignee in reported:
@@ -1944,8 +2021,10 @@ def run_cycle_for_account(root, account_id, deps=None, now=None):
         return summary
 
     # (Fix gộp 21/11, §4.2 mục 3) Assignee chậm >5 phút trên việc
-    # đang mở -> alert (không đổi luật P2).
-    _check_slow_assignees(root, account_id, own, now, log_fn)
+    # đang mở -> alert (không đổi luật P2). Truyền toàn bộ việc
+    # local để hàm miễn việc mẹ còn tiến triển qua việc con
+    # (07/12/2026): việc con giao cho tài khoản khác vẫn thấy ở đây.
+    _check_slow_assignees(root, account_id, own, now, log_fn, tasks)
 
     # Worker cap riêng việc trung tâm (per-account, KHÔNG cap xuyên
     # tài khoản): vượt thì việc chờ, không đánh thức thêm.
