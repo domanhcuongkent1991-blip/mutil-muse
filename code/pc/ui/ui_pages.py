@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 
 
 def _browser_title(title):

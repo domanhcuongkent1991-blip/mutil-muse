@@ -16,6 +16,19 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.3.3 — 07/12/2026
+
+- Sửa lỗi biểu mẫu Ý tưởng mới chặn truyện dài: ô "Quy mô dự kiến
+  (số chương)" trước đây giới hạn tối đa 16 — chủ nhân nhập 120
+  chương bị trình duyệt chặn ("Giá trị phải nhỏ hơn hoặc bằng 16").
+  Nay giới hạn kỹ thuật của biểu mẫu nâng lên 200 chương, sửa cả
+  hai phía cùng một nguồn chuẩn duy nhất `MAX_CHAPTERS = 200`
+  (`pc/center/toa_soan_reader.py`): form HTML (`max="200"`, nhãn
+  "tối đa 200") và kiểm tra phía máy chủ (nhận 1–200, từ chối 201
+  trở lên). Đây chỉ là bỏ giới hạn kỹ thuật trong biểu mẫu, không
+  đổi chuẩn chung của quy trình Toà soạn (ngoại lệ
+  ma-dao-vi-mach-100 được 100 chương vẫn giữ nguyên).
+
 ## 1.3.2 — 07/12/2026
 
 - Sửa lỗi 1 mobile: form chat dính đáy trên mobile khi có phông

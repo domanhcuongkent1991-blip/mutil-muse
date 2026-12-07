@@ -2720,11 +2720,12 @@ class UiApp:
             errors["genre"] = "Thể loại dự kiến quá dài."
         try:
             chapters = int(values["chapters"])
-            if chapters < 1 or chapters > 16:
+            if chapters < 1 or chapters > toa_soan_reader.MAX_CHAPTERS:
                 raise ValueError
         except ValueError:
             chapters = 10
-            errors["chapters"] = "Số chương phải từ 1 đến 16."
+            errors["chapters"] = ("Số chương phải từ 1 đến %d."
+                                  % toa_soan_reader.MAX_CHAPTERS)
         due_at = None
         if not values["due"]:
             errors["due"] = "Hạn bàn giao là bắt buộc."
