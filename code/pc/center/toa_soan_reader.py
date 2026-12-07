@@ -45,15 +45,24 @@ def slugify(title):
 
 
 def split_brief(text):
-    """Tach phan brief khoi noi dung truyen theo dau co dinh."""
+    """Tach phan brief khoi noi dung truyen theo dau co dinh.
+
+    Huong da chot (ban va 1.3.1, 07/12/2026, khop quy trinh toa
+    soan va skill viet chuong): brief nam DAU file, noi dung
+    truyen nam SAU dong phan cach. Tra (truyen, brief); file
+    khong co dong phan cach thi toan bo la truyen, brief None;
+    file chi co brief (het file ngay sau dong phan cach) thi
+    truyen la chuoi rong.
+    """
     text = text or ""
     marker = "\n" + BRIEF_MARKER
     index = text.find(marker)
     if index < 0:
         if text.startswith(BRIEF_MARKER):
-            return "", text[len(BRIEF_MARKER):].lstrip("\n")
+            return text[len(BRIEF_MARKER):].lstrip("\n"), ""
         return text, None
-    return text[:index], text[index + len(marker):].lstrip("\n")
+    return (text[index + len(marker):].lstrip("\n"),
+            text[:index].rstrip("\n"))
 
 
 def _normalize_story_text(text):

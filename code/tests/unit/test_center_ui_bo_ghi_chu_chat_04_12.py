@@ -51,7 +51,7 @@ class TestBoGhiChuChat(unittest.TestCase):
             self.assertIn("Bấm chọn từng tài khoản", form)
 
     def test_version_111(self):
-        self.assertEqual(ui_pages.APP_VERSION, "1.3.0")
+        self.assertEqual(ui_pages.APP_VERSION, "1.3.1")
 
 
 if __name__ == "__main__":
