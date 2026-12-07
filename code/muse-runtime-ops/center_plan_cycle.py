@@ -137,7 +137,8 @@ def _discussion_summary(root, account_id, room):
         rounds, room)}
 
 
-def run_planning(root, account_id=None):
+def _run_planning_locked(root, account_id=None, include_chats=True,
+                         include_tasks=True):
     """Chạy 1 chu kỳ center dispatcher, trả về
     (plan_tasks, plan_chats, stuck_chats, summary).
 
@@ -173,12 +174,13 @@ def run_planning(root, account_id=None):
     # phong khac van chi lay 1.
     chat_candidates = []
     stuck = []
-    for acc in accounts:
-        chat = center_dispatcher.plan_chat_for_account(
-            root, acc, deps={"log_fn": _log, "alert_fn": _alert})
-        if chat is not None:
-            chat_candidates.append(chat)
-        stuck.extend(center_dispatcher.detect_stuck_chats(root, acc))
+    if include_chats:
+        for acc in accounts:
+            chat = center_dispatcher.plan_chat_for_account(
+                root, acc, deps={"log_fn": _log, "alert_fn": _alert})
+            if chat is not None:
+                chat_candidates.append(chat)
+            stuck.extend(center_dispatcher.detect_stuck_chats(root, acc))
     if chat_candidates:
         chat_candidates.sort(key=lambda c: min(c["seqs"]))
         oldest_seq = min(chat_candidates[0]["seqs"])
@@ -207,7 +209,9 @@ def run_planning(root, account_id=None):
     # spam — 1 dot tac chi ghi 1 dong).
     if stuck:
         center_dispatcher.record_chat_stuck_alerts(root, stuck)
-    if account_id is not None:
+    if not include_tasks:
+        summaries = {}
+    elif account_id is not None:
         summaries = {
             account_id: center_dispatcher.run_cycle_for_account(
                 root, account_id, deps=deps)
@@ -297,6 +301,81 @@ def _plan_task_holder(root, account_id, task_id):
     return None
 
 
+def _snapshot_generation(root):
+    try:
+        data = json.loads((Path(root) / "center_snapshot_gen.json")
+                          .read_text(encoding="utf-8"))
+        return data.get("generation")
+    except (OSError, ValueError):
+        return None
+
+
+def run_planning(root, account_id=None, include_chats=True,
+                 include_tasks=True):
+    """Wrapper khóa lập kế hoạch duy nhất cho mọi đường gọi planner."""
+    import fcntl
+    import time
+    lock_path = Path(root) / "center_planner.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    with open(lock_path, "a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        generation_before = _snapshot_generation(root)
+        result = _run_planning_locked(
+            root, account_id=account_id, include_chats=include_chats,
+            include_tasks=include_tasks)
+        generation_after = _snapshot_generation(root)
+        if generation_before != generation_after:
+            result = _run_planning_locked(
+                root, account_id=account_id, include_chats=include_chats,
+                include_tasks=include_tasks)
+            generation_after = _snapshot_generation(root)
+    try:
+        with open(Path(root) / "center_metrics.jsonl", "a",
+                  encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "ts": time.time(), "event": "plan_done",
+                "generation": generation_after,
+                "duration_ms": int((time.monotonic() - started) * 1000),
+            }) + "\n")
+    except OSError:
+        pass
+    # (07/12) Nhip tim ben: ghi moc plan_done cho tung tai khoan da
+    # lap ke hoach trong chu ky. Duong chay that la run_planning
+    # (hook goi center_plan_cycle.py), khong phai
+    # center_dispatcher.run_cycle — neu khong ghi o day thi file
+    # nhip tim mai null plan_done va canh bao heartbeat_stale khong
+    # bao gio keu. Ghi ngoai khoa lap ke hoach, theo dung mau
+    # run_cycle; nhip tim la phu, loi o day khong duoc lam hong
+    # chu ky lap ke hoach. now phai la epoch wall-clock, KHONG dung
+    # started (monotonic).
+    try:
+        import center_heartbeat
+        try:
+            boot_id = center_dispatcher._read_boot_id()
+        except Exception:  # noqa: BLE001 - khong doc duoc boot_id
+            boot_id = None
+        now = time.time()
+        try:
+            import center_fetcher
+            if account_id is not None:
+                planned_accounts = [account_id]
+            else:
+                planned_accounts = center_fetcher.discover_center_accounts(
+                    root)
+        except Exception:  # noqa: BLE001 - du phong: lay tu ket qua
+            planned_accounts = sorted(set(
+                list((result[3] or {}).keys())
+                + [entry["account_id"] for entry in result[0]]
+                + [entry["account_id"] for entry in result[1]]))
+        for acc in planned_accounts:
+            center_heartbeat.record_plan_done(
+                root, acc, now=now, boot_id=boot_id)
+    except Exception:  # noqa: BLE001 - nhip tim la phu
+        pass
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Lap ke hoach center dispatcher cho hook da-bot."
@@ -308,6 +387,10 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true",
                         help="chạy trên bản sao tạm (cần --account-id), "
                              "không ghi root thật, không gọi mạng")
+    parser.add_argument("--chat-only", action="store_true",
+                        help="chỉ lập kế hoạch chat, không giữ claim việc")
+    parser.add_argument("--no-chats", action="store_true",
+                        help="không lập kế hoạch chat (làn nhanh đang lo)")
     args = parser.parse_args(argv)
 
     plan, chats, stuck, summary = [], [], [], {}
@@ -321,14 +404,18 @@ def main(argv=None):
                 sandbox = _build_sandbox(args.root)
                 try:
                     plan, chats, stuck, summary = run_planning(
-                        sandbox, account_id=args.account_id)
+                        sandbox, account_id=args.account_id,
+                        include_chats=not args.no_chats,
+                        include_tasks=not args.chat_only)
                 finally:
                     shutil.rmtree(sandbox, ignore_errors=True)
                 _log("DRY-RUN: ke hoach=%s"
                      % json.dumps(plan, ensure_ascii=False))
         else:
             plan, chats, stuck, summary = run_planning(
-                args.root, account_id=args.account_id)
+                args.root, account_id=args.account_id,
+                include_chats=not args.no_chats,
+                include_tasks=not args.chat_only)
     except Exception:  # noqa: BLE001 - hook không được crash: ghi log, trả rỗng
         print("[center-plan] LOI NGOAI CUNG:\n%s" % traceback.format_exc(),
               file=sys.stderr, flush=True)
