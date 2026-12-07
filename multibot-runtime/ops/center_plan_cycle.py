@@ -340,6 +340,39 @@ def run_planning(root, account_id=None, include_chats=True,
             }) + "\n")
     except OSError:
         pass
+    # (07/12) Nhip tim ben: ghi moc plan_done cho tung tai khoan da
+    # lap ke hoach trong chu ky. Duong chay that la run_planning
+    # (hook goi center_plan_cycle.py), khong phai
+    # center_dispatcher.run_cycle — neu khong ghi o day thi file
+    # nhip tim mai null plan_done va canh bao heartbeat_stale khong
+    # bao gio keu. Ghi ngoai khoa lap ke hoach, theo dung mau
+    # run_cycle; nhip tim la phu, loi o day khong duoc lam hong
+    # chu ky lap ke hoach. now phai la epoch wall-clock, KHONG dung
+    # started (monotonic).
+    try:
+        import center_heartbeat
+        try:
+            boot_id = center_dispatcher._read_boot_id()
+        except Exception:  # noqa: BLE001 - khong doc duoc boot_id
+            boot_id = None
+        now = time.time()
+        try:
+            import center_fetcher
+            if account_id is not None:
+                planned_accounts = [account_id]
+            else:
+                planned_accounts = center_fetcher.discover_center_accounts(
+                    root)
+        except Exception:  # noqa: BLE001 - du phong: lay tu ket qua
+            planned_accounts = sorted(set(
+                list((result[3] or {}).keys())
+                + [entry["account_id"] for entry in result[0]]
+                + [entry["account_id"] for entry in result[1]]))
+        for acc in planned_accounts:
+            center_heartbeat.record_plan_done(
+                root, acc, now=now, boot_id=boot_id)
+    except Exception:  # noqa: BLE001 - nhip tim la phu
+        pass
     return result
 
 
