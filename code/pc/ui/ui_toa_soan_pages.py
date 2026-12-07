@@ -323,6 +323,7 @@ ROLE_FIELDS = (
 
 def form_page_html(accounts, csrf_token, values=None, errors=None,
                    dedupe_token="", toa_soan_waiting=0):
+    from pc.center import toa_soan_reader
     values = values or {}
     errors = errors or {}
 
@@ -365,9 +366,9 @@ def form_page_html(accounts, csrf_token, values=None, errors=None,
         '<label for="ts-genre">Thể loại dự kiến</label>'
         '<input type="text" id="ts-genre" name="genre" value="%s">%s'
         '<label for="ts-chapters">Quy mô dự kiến (số chương, tối đa '
-        "16)</label>"
+        "%d)</label>"
         '<input type="number" id="ts-chapters" name="chapters" '
-        'min="1" max="16" value="%s">%s'
+        'min="1" max="%d" value="%s">%s'
         '<label for="ts-due">Hạn bàn giao mong muốn (bắt buộc)</label>'
         '<input type="date" id="ts-due" name="due" value="%s">%s'
         "%s"
@@ -377,6 +378,7 @@ def form_page_html(accounts, csrf_token, values=None, errors=None,
            esc(values.get("title") or ""), field_error("title"),
            esc(values.get("idea") or ""), field_error("idea"),
            esc(values.get("genre") or ""), field_error("genre"),
+           toa_soan_reader.MAX_CHAPTERS, toa_soan_reader.MAX_CHAPTERS,
            esc(values.get("chapters") or "10"), field_error("chapters"),
            esc(values.get("due") or ""), field_error("due"),
            role_html))

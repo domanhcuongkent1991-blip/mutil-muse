@@ -21,7 +21,14 @@ CHECK_RESULT_RE = re.compile(
 BRIEF_MARKER = "--- BRIEF (khong thuoc noi dung truyen) ---"
 CONTINUITY_N_RE = re.compile(r"^CAP-NHAT-DEN-CHUONG:\s*(\d+)\s*$", re.M)
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-MAX_CHAPTERS = 16
+# Tran ky thuat cua bieu mau Y tuong moi (07/12/2026, ban va 1.3.3):
+# truoc day 16, chu nhan nhap 120 chuong bi chan o trinh duyet
+# ("Gia tri phai nho hon hoac bang 16"). Nay nang len 200 de bieu
+# mau nhan truyen dai (100/120 chuong). Day CHI la tran ky thuat
+# cua bieu mau, khong doi chuan chung cua quy trinh toa soan
+# (ngoai le ma-dao-vi-mach-100 duoc 100 chuong van giu nguyen).
+# Form HTML va kiem tra server deu lay so nay lam chuan duy nhat.
+MAX_CHAPTERS = 200
 MAX_CHILD_TASKS = 20
 TERMINAL_STATUSES = ("da-xac-nhan", "huy")
 GATE_ORDER = ("A", "B", "C")

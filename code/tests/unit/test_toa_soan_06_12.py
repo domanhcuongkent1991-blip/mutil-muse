@@ -421,6 +421,17 @@ class ToaSoanFixture(unittest.TestCase):
                 body=urlencode(form).encode("utf-8"))
             return app._handle_toa_soan_form(request, session)
 
+        # (Ban va 1.3.3, 07/12/2026) Gioi han ky thuat bieu mau Y tuong
+        # moi nang tu 16 len 200 chuong: form HTML phai ghi max=200,
+        # nhan 100 va 200 chuong, tu choi 201.
+        from pc.ui import ui_toa_soan_pages
+        form_html = ui_toa_soan_pages.form_page_html(
+            [("muse-chinh", "Muse chinh")], "csrf",
+            dedupe_token="tok")
+        self.assertIn('max="200"', form_html)
+        self.assertIn("tối đa 200", form_html)
+        self.assertNotIn('max="16"', form_html)
+
         response = post({})
         self.assertEqual(response.status, 302)
         self.assertEqual(
@@ -436,13 +447,38 @@ class ToaSoanFixture(unittest.TestCase):
         self.assertEqual(duplicate.status, 302)
         self.assertEqual(len(self.store.list_tasks()), 1)
 
-        invalid = post({"chapters": "17", "dedupe_token": "dedupe-002"})
+        invalid = post({"chapters": "201", "dedupe_token": "dedupe-002"})
         self.assertEqual(invalid.status, 400)
         self.assertEqual(len(self.store.list_tasks()), 1)
 
+        hundred = post({"title": "Truyện dài trăm chương",
+                        "chapters": "100", "dedupe_token": "dedupe-004"})
+        self.assertEqual(hundred.status, 302)
+        self.assertEqual(
+            hundred.headers.get("Location"),
+            "/toa-soan/truyen-dai-tram-chuong")
+        self.assertEqual(len(self.store.list_tasks()), 2)
+        task100 = [t for t in self.store.list_tasks().values()
+                   if t["title"].startswith(
+                       "TOASOAN truyen-dai-tram-chuong")][0]
+        self.assertIn("TONG-CHUONG: 100", task100["body"])
+
+        two_hundred = post({"title": "Truyện dài hai trăm chương",
+                            "chapters": "200",
+                            "dedupe_token": "dedupe-005"})
+        self.assertEqual(two_hundred.status, 302)
+        self.assertEqual(
+            two_hundred.headers.get("Location"),
+            "/toa-soan/truyen-dai-hai-tram-chuong")
+        self.assertEqual(len(self.store.list_tasks()), 3)
+        task200 = [t for t in self.store.list_tasks().values()
+                   if t["title"].startswith(
+                       "TOASOAN truyen-dai-hai-tram-chuong")][0]
+        self.assertIn("TONG-CHUONG: 200", task200["body"])
+
         duplicate_slug = post({"dedupe_token": "dedupe-003"})
         self.assertEqual(duplicate_slug.status, 400)
-        self.assertEqual(len(self.store.list_tasks()), 1)
+        self.assertEqual(len(self.store.list_tasks()), 3)
 
     def test_unrecognized_and_waiting_gates(self):
         parent = self._task("owner", "TOASOAN sai-cach", "x",
