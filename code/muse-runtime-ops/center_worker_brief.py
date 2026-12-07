@@ -514,7 +514,7 @@ def main(argv=None):
                    "khong lam gi, khong bao gi."
                    % (", ".join(_assignee_list(assigned_to)),
                       account_id))
-    if status in ("da-xac-nhan", "huy"):
+    if status in ("da-xac-nhan", "huy", "da-xoa"):
         out.append("TRANG THAI CUOI (%s) — ket thuc im lang, khong lam "
                    "lai." % status)
     out.append("")

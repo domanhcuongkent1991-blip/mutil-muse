@@ -83,7 +83,10 @@ def _msg_record(kind="hoi", sender="owner", room="chung",
         "kind": kind,
         "task_id": task_id,
         "body": "Tin thu",
-        "created_at": created_at or _iso(NOW),
+        # (1.4.0) Tin "moi" phai lay gio luc goi, khong lay NOW luc
+        # import module: chay suite day du mat ~400s, tin mac dinh
+        # se gia >180s truoc khi test chay -> tac gia (2 test t3h).
+        "created_at": created_at or _iso(time.time()),
         "report_role": None,
         "room": room,
         "mentions": mentions,

@@ -154,12 +154,12 @@ class TestKinhMoDenTokens(unittest.TestCase):
         self.assertIn("blur(var(--glass-blur-bubble))", APP_CSS)
 
     def test_version_and_no_inline(self):
-        self.assertEqual(ui_pages.APP_VERSION, "1.3.3")
+        self.assertEqual(ui_pages.APP_VERSION, "1.4.0")
         html = ui_pages.ui_settings_page_html(
             {}, "tok", appearance={"bg": "anime",
                                    "bg-overlay": "100"},
             photo_bgs=("anime",))
-        self.assertIn("Phiên bản 1.3.3", html)
+        self.assertIn("Phiên bản 1.4.0", html)
         # Chi con thanh truot do noi: khong bo chon muc kinh.
         self.assertIn('name="bg-overlay"', html)
         self.assertNotIn('name="glass"', html)

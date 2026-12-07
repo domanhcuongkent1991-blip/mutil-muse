@@ -1412,7 +1412,7 @@ class TestUiJoint(T3eUiFixture):
         self.assertIn("Loại: Khác", html)
         self.assertNotIn("Loại: khac", html)
 
-    def test_detail_shows_per_person_set_due_and_reassign(self):
+    def test_detail_shows_per_person_edit_form_and_due_backcompat(self):
         task = self._make_tag_task()
         task_id = task["task_id"]
         resp = self.get("/center/tasks/%s" % task_id)
@@ -1421,14 +1421,19 @@ class TestUiJoint(T3eUiFixture):
         self.assertIn("Muse phu", text)
         self.assertIn("Muse ba", text)
         self.assertIn("chưa có hạn", text)
-        self.assertIn("/center/tasks/%s/due" % task_id, text)
-        self.assertIn("Đặt hạn", text)
+        # (P2-3, 07/12/2026) Khong con form /due rieng tren trang
+        # chi tiet: doi han qua o "Han xong" trong form "Sua viec".
+        self.assertNotIn("/center/tasks/%s/due" % task_id, text)
+        self.assertNotIn("Đặt hạn", text)
+        self.assertNotIn("Đổi hạn xong", text)
+        self.assertIn('id="center-edit-due"', text)
+        self.assertIn("Sửa việc", text)
         # (Gop UI checkbox, 22/11) Form giao lai dung checkbox thay
         # cho <select multiple>.
         self.assertIn('type="checkbox"', text)
         self.assertIn('name="assigned_to"', text)
         self.assertNotIn("multiple", text)
-        # Dat han qua POST.
+        # POST /due cu van luu dung (tuong thich nguoc).
         from datetime import datetime, timedelta
         _due = datetime.now() + timedelta(days=2)
         resp = self.post("/center/tasks/%s/due" % task_id,

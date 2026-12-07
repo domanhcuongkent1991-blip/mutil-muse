@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.4.0"  # (1.4.0, 07/12/2026) goi sua/xoa viec Toa soan
 
 
 def _browser_title(title):
@@ -1603,7 +1603,7 @@ def dashboard_page_html(fragment_html, csrf_token, fragment_url=None,
 CENTER_TASK_STATUS_LABELS = {
     "moi": "Mới", "da-nhan": "Đã nhận", "dang-lam": "Đang làm",
     "da-bao-xong": "Đã báo xong", "da-xac-nhan": "Đã xác nhận",
-    "huy": "Đã hủy",
+    "huy": "Đã hủy", "da-xoa": "Đã xóa",
 }
 CENTER_TASK_KINDS = (
     ("app", "App"), ("nghien-cuu", "Nghiên cứu"), ("viet", "Viết"),
@@ -1613,7 +1613,7 @@ CENTER_TASK_KIND_LABELS = dict(CENTER_TASK_KINDS)
 CENTER_MESSAGE_KIND_LABELS = {
     "giao-viec": "Giao việc", "hoi": "Hỏi", "bao-cao": "Báo cáo",
 }
-CENTER_TERMINAL_STATUSES = ("da-xac-nhan", "huy")
+CENTER_TERMINAL_STATUSES = ("da-xac-nhan", "huy", "da-xoa")
 
 # Tên hiển thị 13 node (bảng TT11) — dùng ở trang Cài đặt chung.
 UI_NODE_NAMES = (
@@ -3054,12 +3054,16 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
     overdue_chip = (
         ' <span class="chip red">Quá hạn</span>'
         if _center_task_overdue(task, now) else "")
-    # GC-E05: nut "Doi han" canh dong han (neo toi form doi han o
-    # muc Thao tac); chi hien khi viec da co han va chua xong/huy.
+    # GC-E05: nut "Doi han" canh dong han (neo toi o "Han xong"
+    # trong form "Sua viec" o muc Thao tac); chi hien khi viec da
+    # co han va con sua duoc (moi/da-nhan/dang-lam). (P2-3,
+    # 07/12/2026) Khong hien o da-bao-xong: viec da bao xong
+    # khong doi duoc han (store chan 409 task_closed) nen link
+    # cu chi dan toi form chet.
     due_action = ""
     if task.get("due_at") is not None \
-            and status not in CENTER_TERMINAL_STATUSES:
-        due_action = ' <a href="#center-due-change">Đổi hạn</a>'
+            and status in ("moi", "da-nhan", "dang-lam"):
+        due_action = ' <a href="#center-edit-due">Đổi hạn</a>'
     history_rows = ""
     for entry in task.get("history") or []:
         when = parse_iso_to_epoch(entry.get("at"))
@@ -3152,33 +3156,63 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                 '<div class="actions"><button type="submit">'
                 "Chuyển tay</button></div></form>"
                 % (task_id, esc(csrf_token), account_options))
-        if task.get("due_at") is None:
-            # Nut "Dat han" (Q-V040-3): chi hien khi viec chua co han.
+        # (P2-3, 07/12/2026) Khong con form /due rieng ("Dat han"/
+        # "Doi han") tren trang chi tiet: form "Sua viec" ben duoi
+        # (o "Han xong", id center-edit-due) la form doi han duy
+        # nhat — dien san han hien co, de trong thi giu han cu
+        # (chi sua duoc o moi/da-nhan/dang-lam; o da-bao-xong
+        # khong co form doi han nao vi store chan doi han).
+        # URL POST /due van giu de tuong thich nguoc (form cu,
+        # bookmark, API) — xem _handle_center_task_set_due.
+        # (1.4.0) Form "Sua viec": title/body/due_at dien san;
+        # chi hien khi viec con sua duoc (moi/da-nhan/dang-lam).
+        # Day cung la form doi han duy nhat tren trang (P2-3).
+        # Note bat buoc khi sua title viec me Toa soan (store kiem).
+        if status in ("moi", "da-nhan", "dang-lam"):
+            edit_due = (task.get("due_at") or "")[:16]
             forms.append(
-                '<form method="post" action="/center/tasks/%s/due">'
+                '<form method="post" action="/center/tasks/%s/update">'
                 '<input type="hidden" name="csrf_token" value="%s">'
-                '<label for="center-due-set">Đặt hạn xong</label>'
-                '<input type="datetime-local" id="center-due-set" '
-                'name="due_at" required>'
+                '<h3>Sửa việc</h3>'
+                '<label for="center-edit-title">Tiêu đề</label>'
+                '<input id="center-edit-title" name="title" value="%s" '
+                'required maxlength="200">'
+                '<label for="center-edit-body">Nội dung</label>'
+                '<textarea id="center-edit-body" name="body">%s</textarea>'
+                '<label for="center-edit-due">Hạn xong</label>'
+                '<input type="datetime-local" id="center-edit-due" '
+                'name="due_at" value="%s">'
+                '<label for="center-edit-note">Lý do sửa (bắt buộc '
+                "khi sửa tiêu đề việc mẹ Toà soạn)</label>"
+                '<textarea id="center-edit-note" name="note"></textarea>'
                 '<div class="actions"><button type="submit">'
-                "Đặt hạn</button></div></form>"
+                "Lưu sửa đổi</button></div></form>"
+                % (task_id, esc(csrf_token), esc(task.get("title") or ""),
+                   esc(task.get("body") or ""), esc(edit_due)))
+            forms.append(
+                '<form method="post" action="/center/tasks/%s/delete">'
+                '<input type="hidden" name="csrf_token" value="%s">'
+                '<label for="center-delete-reason">Lý do xóa việc '
+                "(bắt buộc)</label>"
+                '<textarea id="center-delete-reason" name="reason" '
+                'required></textarea>'
+                '<div class="actions"><button class="danger" '
+                'type="submit">Xóa việc</button></div></form>'
                 % (task_id, esc(csrf_token)))
-        else:
-            # Nut "Doi han" (GC-E05): chi hien khi viec DA co han;
-            # form doi han ngay trong trang (o datetime-local +
-            # "Luu han moi" + link "Huy" quay lai, khong doi gi).
-            due_input = (task.get("due_at") or "")[:16]
-            forms.append(
-                '<form method="post" action="/center/tasks/%s/due">'
-                '<input type="hidden" name="csrf_token" value="%s">'
-                '<label for="center-due-change">Đổi hạn xong</label>'
-                '<input type="datetime-local" id="center-due-change" '
-                'name="due_at" value="%s" required>'
-                '<div class="actions"><button type="submit">'
-                "Lưu hạn mới</button>"
-                ' <a href="/center/tasks/%s">Hủy</a></div></form>'
-                % (task_id, esc(csrf_token), esc(due_input), task_id))
         actions = "<h2>Thao tác</h2>%s" % "".join(forms)
+    if status == "da-xoa":
+        # (1.4.0) Viec da xoa mem: chi con khoi phuc hoac xoa han
+        # (qua trang xac nhan 2 lop). Khong hien form thao tac cu.
+        task_id = esc(task.get("task_id") or "")
+        actions = (
+            "<h2>Việc đã xóa</h2>"
+            '<form class="inline" method="post" '
+            'action="/center/tasks/%s/restore">'
+            '<input type="hidden" name="csrf_token" value="%s">'
+            '<button class="primary-action" type="submit">'
+            "Khôi phục việc</button></form>"
+            ' <a href="/center/tasks/%s/hard-delete">Xóa hẳn…</a>'
+            % (task_id, esc(csrf_token), task_id))
     body = (
         '<div class="gd3-page gd3-task-detail">'
         '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
@@ -3216,6 +3250,57 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
     )
     return layout(task.get("title") or "Việc",
                   body, csrf_token=csrf_token)
+
+
+def center_task_hard_delete_confirm_html(task, csrf_token,
+                                         children_count, file_count):
+    """(1.4.0) Trang xac nhan xoa han viec: hien day du thong tin
+    + checkbox hieu ro + go dung task_id + CSRF. File dinh kem
+    KHONG bi xoa theo (ghi ro tren trang)."""
+    task_id = task.get("task_id") or ""
+    assigned = task.get("assigned_to") or ""
+    if isinstance(assigned, str):
+        assigned = [assigned] if assigned else []
+    body = (
+        '<div class="gd3-page gd3-task-detail">'
+        '<p><a href="/center/tasks/%s">← Quay lại việc</a></p>'
+        "<h1>Xóa hẳn việc này?</h1>"
+        "<p><strong>%s</strong></p>"
+        "<p>Người giao: %s · Giao cho: %s · Trạng thái trước khi "
+        "xóa: %s · Việc con còn lại: %d · File đính kèm theo tin "
+        "giao việc: %d</p>"
+        "<p><strong>Việc này sẽ bị xóa vĩnh viễn, không khôi phục "
+        "được.</strong> File đính kèm KHÔNG bị xóa theo — file chỉ "
+        "xóa theo đường xóa file riêng.</p>"
+        '<form method="post" action="/center/tasks/%s/hard-delete">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label class="check-item"><input type="checkbox" '
+        'name="confirm" value="yes" required> Tôi hiểu việc này sẽ '
+        "bị xóa vĩnh viễn, không khôi phục được</label>"
+        '<label for="center-confirm-task-id">Gõ đúng mã việc để '
+        "xác nhận: <code>%s</code></label>"
+        '<input id="center-confirm-task-id" name="task_id_confirm" '
+        'required autocomplete="off">'
+        '<div class="actions"><button class="danger" type="submit">'
+        "Xóa hẳn</button>"
+        ' <a href="/center/tasks/%s">Hủy</a></div></form>'
+        "</div>"
+    ) % (
+        esc(task_id),
+        esc(task.get("title") or ""),
+        esc(task.get("assigned_from") or ""),
+        esc(", ".join(assigned)),
+        esc(CENTER_TASK_STATUS_LABELS.get(
+            task.get("status_before_delete") or "",
+            task.get("status_before_delete") or "")),
+        children_count,
+        file_count,
+        esc(task_id),
+        esc(csrf_token),
+        esc(task_id),
+        esc(task_id),
+    )
+    return layout("Xóa hẳn việc", body, csrf_token=csrf_token)
 
 
 def center_files_page_html(files, csrf_token, account_names,

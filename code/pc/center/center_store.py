@@ -89,8 +89,8 @@ TASK_SCHEMA_VERSION = 2  # schema việc v2 (v0.4.0): assigned_to là danh sách
 
 TASK_KINDS = ("app", "nghien-cuu", "viet", "vanhanh", "khac")
 TASK_STATUSES = ("moi", "da-nhan", "dang-lam", "da-bao-xong",
-                 "da-xac-nhan", "huy")
-TERMINAL_STATUSES = ("da-xac-nhan", "huy")
+                 "da-xac-nhan", "huy", "da-xoa")
+TERMINAL_STATUSES = ("da-xac-nhan", "huy", "da-xoa")
 MESSAGE_KINDS = ("giao-viec", "hoi", "bao-cao")
 # Tin POST /messages duoc phep gui tay: giao-viec CHI hub tu sinh.
 POSTABLE_MESSAGE_KINDS = ("hoi", "bao-cao")
@@ -1394,6 +1394,16 @@ class CenterStore:
                 item = {"seq": row["seq"], "at": row.get("at"),
                         "kind": "task", "task_id": row.get("task_id"),
                         "record": row.get("record")}
+            elif kind in ("task_updated", "task_deleted",
+                           "task_restored"):
+                item = {"seq": row["seq"], "at": row.get("at"),
+                        "kind": "task", "task_id": row.get("task_id"),
+                        "record": row.get("record")}
+            elif kind == "task_hard_deleted":
+                item = {"seq": row["seq"], "at": row.get("at"),
+                        "kind": "task_archived",
+                        "task_id": row.get("task_id"),
+                        "record": row.get("record") or {}}
             elif kind == "task_archived":
                 item = {"seq": row["seq"], "at": row.get("at"),
                         "kind": "task_archived",
@@ -1506,7 +1516,13 @@ class CenterStore:
                 task_id = row.get("task_id")
                 task = tasks.get(task_id) if task_id else None
                 if task is None:
-                    task = _normalize_task(old)
+                    # (07/12, P2-2) Viec da bi xoa han (hoac archive)
+                    # khoi snapshot: client_key chet theo viec.
+                    # Khong tra ve ban ghi cu ("ghost": get_task
+                    # van None) — goi lai cung key + cung noi dung
+                    # cung 409 client_key_conflict nhu khi noi dung
+                    # khac; muon tao lai viec thi dung key moi.
+                    raise CenterError(409, "client_key_conflict")
                 # Viec da co nhung tin giao-viec chua co -> bu tin truoc
                 # roi moi tra (V2-NS-03).
                 repaired = self._ensure_assign_message_locked(
@@ -1856,6 +1872,13 @@ class CenterStore:
             raise CenterError(400, "bad_note")
         if isinstance(note, str) and len(note) > MAX_NOTE_LEN:
             raise CenterError(400, "note_too_long")
+        if to_status == "da-xoa":
+            # (1.4.0) Khong ai change_status sang da-xoa duoc — chi
+            # delete_task moi dat trang thai nay. Bang TRANSITIONS
+            # von da khong co dich da-xoa (tra bang da rot 400
+            # bad_transition); chan rieng o day chi de tra ma loi
+            # ro rang.
+            raise CenterError(400, "bad_transition")
         with self._locked():
             events = self._read_events_locked()
             tasks = self._read_tasks_locked()
@@ -2171,72 +2194,677 @@ class CenterStore:
                 self._write_seen_locked(seen)
             return {"removed_from": removed_from, "orphan": orphan}
 
-    def set_task_due(self, task_id, due_at, by="owner", allow_change=False):
-        """Dat / doi han cho viec (Q-V040-3 + GC-E05).
+    # -- sua / xoa viec (1.4.0, thiet ke sua-xoa-viec-toa-soan) --------
+    def _toa_soan_final_blocked_locked(self, task, tasks):
+        """(1.4.0) Vi ngu khoa FINAL theo truyen (§4.3): tra
+        (blocked, reason). Bi chan khi truyen cua viec co
+        passed["C"] theo _gate_states HOAC co file FINAL trong so
+        cua CHINH truyen do (giao tap toan cuc locked_file_ids voi
+        file cua truyen — N1; truyen khac co FINAL khong chan
+        truyen nay), HOAC file dinh kem cua chinh viec nam trong
+        tap khoa toan cuc (F-09). Chi goi khi da giu khoa.
 
-        ``allow_change=False`` (mac dinh): chi dat moi khi
-        ``due_at`` = null; viec da co han thi tu choi 400
-        ``due_already_set`` — ma loi nay GIU cho duong receiver
-        sau nay (receiver chua co endpoint dat/doi han).
-        ``allow_change=True`` (chi duong UI chu nhan): da co han
-        thi DOI han, khong cho xoa han ve null (Q-V060-37).
+        (07/12, P1-1) FAIL-CLOSED: neu viec thuoc Toa soan
+        (tieu de khop TOASOAN, hoac nam trong cay viec cua mot
+        viec TOASOAN) nhung KHONG nam trong cay viec cua bat ky
+        truyen nao duoc _analyze nhan dien — thi khong duoc coi
+        nhu truyen thuong. Chan xoa khi (a) cay viec/slug cua no
+        co bang chung FINAL (file *_FINAL.md, *-GIAN-KHUNG_FINAL.md
+        hoac *-MA-BAM-FINAL.md gan voi cay viec hoac voi slug do),
+        hoac (b) chinh no la viec me TOASOAN khong duoc nhan dien
+        (khong xac minh duoc truyen nao, khong dam chac an toan).
+        Tra reason "final_locked_unrecognized" de lop goi bao ro
+        trong detail thay vi chan cam."""
+        reader = self._toa_soan_reader()
+        snapshot = self._toa_soan_snapshot_locked(ledger_text_only=True)
+        stories, _unrecognized = reader._analyze(snapshot)
+        task_id = task.get("task_id")
+        for story in stories.values():
+            if task_id not in getattr(story, "tree_task_ids", set()):
+                continue
+            _gates, passed, _warnings = reader._gate_states(story)
+            _ledger, _broken, story_locked = reader._ledger_state(story)
+            story_locked = set(story_locked or set())
+            if passed.get("C"):
+                final_re = reader._final_file_re(story.slug)
+                gian_re = reader._gian_khung_final_re(story.slug)
+                for item in story.files:
+                    name = item.get("file_name") or ""
+                    if final_re.match(name) or gian_re.match(name):
+                        story_locked.add(item.get("file_id"))
+            if passed.get("C") or story_locked:
+                return True, "final_locked"
+            break
+        locked_global = reader.locked_file_ids(snapshot)
+        task_file_ids = {
+            msg.get("file_id") for msg in snapshot.get("messages") or []
+            if msg.get("task_id") == task_id and msg.get("file_id")}
+        if task_file_ids & locked_global:
+            return True, "final_locked"
+        blocked, reason = self._toa_soan_unrecognized_final_locked(
+            reader, snapshot, stories, task)
+        if blocked:
+            return True, reason
+        return False, None
 
-        Han moi phai o tuong lai (400 ``due_in_past``) o ca 2 che
-        do. Moi lan doi han append 1 muc ``history`` action
-        ``doi-han`` {old_due_at, new_due_at, by, at}; trang thai
-        khong doi. Viec da xong/huy thi tu choi (bad_transition)."""
-        parsed = parse_iso_timestamp(due_at)
-        if parsed is None:
-            raise CenterError(400, "bad_due_at")
-        if parsed <= datetime.now(timezone.utc):
-            raise CenterError(400, "due_in_past")
+    @staticmethod
+    def _toa_soan_unrecognized_final_locked(reader, snapshot, stories,
+                                            task):
+        """(07/12, P1-1) Khoa FINAL fail-closed cho viec Toa soan
+        khong duoc nhan dien. Tra (blocked, reason); reason la
+        "final_locked_unrecognized" khi chan, None khi khong chan.
+
+        Viec duoc xet khi no thuoc Toa soan — tieu de khop
+        BROAD_TASK_RE, hoac co to tien / con chau khop — nhung
+        khong nam trong cay viec cua truyen da nhan dien nao.
+        Chan khi co bang chung FINAL gan voi cay viec hoac slug
+        cua no, hoac khi chinh no la viec me TOASOAN khong duoc
+        nhan dien (khong xac minh duoc truyen). Viec con/chuong
+        khong co bang chung FINAL thi van xoa duoc (don dep viec
+        dat ten sai), de khong khoa cung viec don dep hop le."""
+        task_id = task.get("task_id")
+        recognized_ids = set()
+        for story in stories.values():
+            recognized_ids.update(
+                getattr(story, "tree_task_ids", set()) or set())
+        if task_id in recognized_ids:
+            return False, None
+        snap_tasks = {}
+        for item in snapshot.get("tasks") or []:
+            if isinstance(item, dict) and item.get("task_id"):
+                snap_tasks[item["task_id"]] = item
+        title = task.get("title") or ""
+        related = bool(reader.BROAD_TASK_RE.match(title))
+        ancestors = []
+        seen = {task_id}
+        cursor = task
+        while isinstance(cursor, dict):
+            parent_id = cursor.get("parent_task_id")
+            if not parent_id or parent_id in seen \
+                    or parent_id not in snap_tasks:
+                break
+            seen.add(parent_id)
+            cursor = snap_tasks[parent_id]
+            ancestors.append(cursor)
+            if reader.BROAD_TASK_RE.match(cursor.get("title") or ""):
+                related = True
+        children_map = {}
+        for item in snap_tasks.values():
+            parent_id = item.get("parent_task_id")
+            if parent_id:
+                children_map.setdefault(parent_id, []).append(item)
+        descendants = []
+        stack = [task_id]
+        while stack:
+            current = stack.pop()
+            for child in children_map.get(current) or []:
+                child_id = child.get("task_id")
+                if child_id in seen:
+                    continue
+                seen.add(child_id)
+                descendants.append(child)
+                stack.append(child_id)
+                if reader.BROAD_TASK_RE.match(
+                        child.get("title") or ""):
+                    related = True
+        if not related:
+            return False, None
+        slugs = set()
+        regexes = (reader.PARENT_TITLE_RE, reader.GATE_TITLE_RE,
+                   reader.GIAN_KHUNG_TITLE_RE, reader.CHAPTER_TITLE_RE,
+                   reader.KIEM_LO_TITLE_RE)
+        for item in [task] + ancestors + descendants:
+            item_title = item.get("title") or ""
+            for regex in regexes:
+                match = regex.match(item_title)
+                if match:
+                    slugs.add(match.group(1))
+                    break
+        tree_ids = {task_id}
+        tree_ids.update(item.get("task_id") for item in ancestors)
+        tree_ids.update(item.get("task_id") for item in descendants)
+        for item in snap_tasks.values():
+            item_title = item.get("title") or ""
+            for regex in regexes:
+                match = regex.match(item_title)
+                if match and match.group(1) in slugs:
+                    tree_ids.add(item.get("task_id"))
+                    break
+        files_by_id = {}
+        for item in snapshot.get("files") or []:
+            if isinstance(item, dict) and item.get("file_id"):
+                files_by_id[item["file_id"]] = item
+        linked_file_ids = {
+            msg.get("file_id") for msg in snapshot.get("messages") or []
+            if msg.get("file_id")}
+        tree_file_ids = {
+            msg.get("file_id") for msg in snapshot.get("messages") or []
+            if msg.get("task_id") in tree_ids and msg.get("file_id")}
+
+        def _is_final_name(name):
+            if not isinstance(name, str):
+                return False
+            return "_FINAL.md" in name or "MA-BAM-FINAL.md" in name
+
+        for file_id in linked_file_ids:
+            meta = files_by_id.get(file_id)
+            if meta is None or meta.get("deleted"):
+                continue
+            name = meta.get("file_name") or ""
+            for slug in slugs:
+                if reader._final_file_re(slug).match(name) \
+                        or reader._gian_khung_final_re(slug).match(name) \
+                        or name == "%s-MA-BAM-FINAL.md" % slug:
+                    return True, "final_locked_unrecognized"
+        for file_id in tree_file_ids:
+            meta = files_by_id.get(file_id)
+            if meta is None or meta.get("deleted"):
+                continue
+            if _is_final_name(meta.get("file_name")):
+                return True, "final_locked_unrecognized"
+        if reader.PARENT_TITLE_RE.match(title) \
+                and not task.get("parent_task_id"):
+            return True, "final_locked_unrecognized"
+        return False, None
+
+    @staticmethod
+    def _check_title_slug(task, new_title):
+        """(1.4.0) Giu slug + ma viec khi doi tieu de (§3.2):
+        viec me giu slug; viec con giu slug + ma (cong/chuong/
+        kiem-lo); doi slug hoac doi ma -> 400 slug_immutable.
+        Viec khong phai Toa soan sua tu do."""
+        from pc.center import toa_soan_reader as reader
+        old_title = task.get("title") or ""
+        old_parent = reader.PARENT_TITLE_RE.match(old_title)
+        if old_parent and not task.get("parent_task_id"):
+            new_parent = reader.PARENT_TITLE_RE.match(new_title or "")
+            if not new_parent \
+                    or new_parent.group(1) != old_parent.group(1):
+                raise CenterError(400, "slug_immutable")
+            return
+        for regex in (reader.GATE_TITLE_RE,
+                      reader.GIAN_KHUNG_TITLE_RE,
+                      reader.CHAPTER_TITLE_RE,
+                      reader.KIEM_LO_TITLE_RE):
+            old_match = regex.match(old_title)
+            if not old_match:
+                continue
+            new_match = regex.match(new_title or "")
+            if not new_match:
+                raise CenterError(400, "slug_immutable")
+            # Nhom cuoi la phan ten tu do sau ma — chi so sanh
+            # cac nhom truoc no (slug + ma).
+            if old_match.groups()[:-1] != new_match.groups()[:-1]:
+                raise CenterError(400, "slug_immutable")
+            return
+
+    @staticmethod
+    def _latest_event_seq(events, task_id, kind):
+        """Seq cua event kind cho truoc gan nhat cua viec, hoac None.
+        (07/12, P2-1) Dung lam moc the he dedupe cho chu ky
+        xoa -> khoi phuc."""
+        latest = None
+        for row in events:
+            if row.get("kind") != kind:
+                continue
+            if row.get("task_id") != task_id:
+                continue
+            seq = row.get("seq")
+            if isinstance(seq, int) and (latest is None or seq > latest):
+                latest = seq
+        return latest
+
+    @staticmethod
+    def _dedupe_task_event(events, task_id, kind, client_key,
+                           fingerprint, generation):
+        """(1.4.0) Dedupe chung cho update/delete/restore theo mau
+        change_status + the he GC-E01: cung key + cung noi dung
+        (fingerprint) tu the he hien tai tro di -> True (trung);
+        cung key + noi dung khac -> 409 client_key_conflict.
+
+        (07/12, P2-1) The he khong chi la lan tra lai gan nhat:
+        chu ky xoa -> khoi phuc cung reset the he — update reset
+        tai task_deleted/task_restored gan nhat, delete reset tai
+        task_restored gan nhat, restore reset tai task_deleted
+        gan nhat. Neu khong, xoa lai cung key sau khi khoi phuc
+        bi bao duplicate=True trong khi viec van song."""
+        for row in events:
+            if row.get("kind") != kind:
+                continue
+            if row.get("task_id") != task_id:
+                continue
+            if row.get("client_key") != client_key:
+                continue
+            if not isinstance(row.get("seq"), int) \
+                    or row["seq"] < generation:
+                continue
+            if row.get("fingerprint") == fingerprint:
+                return True
+            raise CenterError(409, "client_key_conflict")
+        return False
+
+    def update_task(self, task_id, caller, caller_role, fields,
+                    note=None, client_key=None):
+        """(1.4.0) Sua viec — DUONG DUY NHAT doi due_at (§3.8).
+
+        ``fields`` chi chua cac khoa co mat moi sua (title/body/
+        due_at). Chi moi/da-nhan/dang-lam duoc sua; da-bao-xong
+        phai tra ve dang-lam truoc (409 task_closed). Giu slug
+        (§3.2), rang buoc han me/con + han o tuong lai + cam xoa
+        han ve null (§3.3). Note bat buoc khi sua title viec me
+        Toa soan. Idempotency ke thua the he GC-E01, mo rong
+        (07/12, P2-1): the he reset ca tai lan xoa-mem/khoi-phuc
+        gan nhat, khong chi tai lan tra lai. Tra ve
+        (task, duplicate). ``client_key=None`` -> sinh khoa tam
+        (duong set_task_due cu, khong dedupe)."""
+        if caller_role not in ("owner", "assigned_from"):
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_edit")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        if not isinstance(fields, dict) or not fields:
+            raise CenterError(400, "missing_fields")
+        if set(fields) - {"title", "body", "due_at"}:
+            raise CenterError(400, "bad_field")
+        if note is not None and not isinstance(note, str):
+            raise CenterError(400, "bad_note")
+        if isinstance(note, str) and len(note) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        new_title = fields.get("title")
+        if "title" in fields:
+            if not isinstance(new_title, str) or not new_title.strip():
+                raise CenterError(400, "missing_title")
+            if len(new_title) > MAX_TITLE_LEN:
+                raise CenterError(400, "title_too_long")
+        new_body = fields.get("body")
+        if "body" in fields:
+            if not isinstance(new_body, str):
+                raise CenterError(400, "bad_body")
+            if len(new_body) > MAX_TASK_BODY_LEN:
+                raise CenterError(400, "body_too_long")
+        due_present = "due_at" in fields
+        new_due = fields.get("due_at")
+        if due_present:
+            if new_due is None:
+                # Cam xoa han ve null (Q-V060-37).
+                raise CenterError(400, "due_null_forbidden")
+            if not isinstance(new_due, str) \
+                    or parse_iso_timestamp(new_due) is None:
+                raise CenterError(400, "bad_due_at")
+        for text in (new_title, new_body, note):
+            if isinstance(text, str) \
+                    and find_secret_like(text) is not None:
+                raise CenterError(400, "blocked_secret_pattern")
+        fingerprint = json.dumps(
+            {key: fields[key] for key in sorted(fields)},
+            sort_keys=True, ensure_ascii=False)
         with self._locked():
             events = self._read_events_locked()
             tasks = self._read_tasks_locked()
             task = tasks.get(task_id)
             if task is None:
                 raise CenterError(404, "task_not_found")
-            if task.get("status") in TERMINAL_STATUSES:
-                raise CenterError(400, "bad_transition")
-            old_due = task.get("due_at")
-            changing = old_due is not None
-            if changing and not allow_change:
-                raise CenterError(400, "due_already_set")
             seq, _floor = self._read_seq_locked(events)
+            # (07/12, P2-1) The he dedupe: lan tra lai gan nhat
+            # HOAC lan xoa-mem/khoi-phuc gan nhat — chu ky
+            # xoa -> khoi phuc reset dedupe cua update.
+            generation = max(
+                self._latest_return_seq(events, task_id) or 0,
+                self._latest_event_seq(events, task_id,
+                                       "task_deleted") or 0,
+                self._latest_event_seq(events, task_id,
+                                       "task_restored") or 0)
+            if self._dedupe_task_event(
+                    events, task_id, "task_updated", client_key,
+                    fingerprint, generation):
+                return task, True
+            status = task.get("status")
+            if status not in ("moi", "da-nhan", "dang-lam"):
+                raise CenterError(409, "task_closed")
+            if "title" in fields:
+                self._check_title_slug(task, new_title)
+                from pc.center import toa_soan_reader as reader
+                if reader.PARENT_TITLE_RE.match(task.get("title") or "") \
+                        and not task.get("parent_task_id") \
+                        and new_title != task.get("title") \
+                        and not (isinstance(note, str) and note.strip()):
+                    raise CenterError(400, "note_required")
             now = now_iso()
-            assignees = _as_assignee_list(task.get("assigned_to"))
-            if changing:
-                entry = {"at": now, "by": by,
-                         "from_status": task.get("status"),
-                         "to_status": task.get("status"),
-                         "note": "Đổi hạn: %s → %s" % (old_due, due_at),
-                         "from_assigned_to": list(assignees),
-                         "to_assigned_to": list(assignees),
-                         "action": "doi-han",
-                         "old_due_at": old_due,
-                         "new_due_at": due_at}
+            if due_present:
+                parsed = parse_iso_timestamp(new_due)
+                if parsed <= datetime.now(timezone.utc):
+                    raise CenterError(400, "due_in_past")
+                parent_id = task.get("parent_task_id")
+                if parent_id:
+                    parent = tasks.get(parent_id)
+                    if parent is not None:
+                        parent_due = parse_iso_timestamp(
+                            parent.get("due_at"))
+                        if parent_due is not None \
+                                and parsed > parent_due:
+                            raise CenterError(
+                                400, "child_due_exceeds_parent")
+                else:
+                    child_dues = [
+                        parse_iso_timestamp(item.get("due_at"))
+                        for item in tasks.values()
+                        if isinstance(item, dict)
+                        and item.get("parent_task_id") == task_id
+                        and item.get("status") not in TERMINAL_STATUSES
+                        and parse_iso_timestamp(item.get("due_at"))
+                        is not None]
+                    if child_dues and parsed < max(child_dues):
+                        raise CenterError(400, "parent_due_before_child")
+            changes = {}
+            for key, new_value in (("title", new_title),
+                                   ("body", new_body),
+                                   ("due_at", new_due)):
+                if key not in fields:
+                    continue
+                old_value = task.get(key)
+                if old_value != new_value:
+                    changes[key] = {"old": old_value, "new": new_value}
+            if not changes:
+                return task, False
+            if note is not None and note.strip():
+                history_note = note
             else:
-                entry = {"at": now, "by": by,
-                         "from_status": task.get("status"),
-                         "to_status": task.get("status"),
-                         "note": "Đặt hạn: %s" % due_at,
-                         "from_assigned_to": list(assignees),
-                         "to_assigned_to": list(assignees)}
+                parts = []
+                if "due_at" in changes:
+                    old_due = changes["due_at"]["old"]
+                    if old_due is None:
+                        parts.append("Đặt hạn: %s" % new_due)
+                    else:
+                        parts.append("Đổi hạn: %s → %s"
+                                     % (old_due, new_due))
+                if "title" in changes:
+                    parts.append("Sửa tiêu đề")
+                if "body" in changes:
+                    parts.append("Sửa nội dung")
+                history_note = "; ".join(parts) or "Sửa việc"
+            assignees = _as_assignee_list(task.get("assigned_to"))
+            # (GC-E05, tuong thich) Doi CHI han thi giu action cu
+            # "doi-han" nhu set_task_due cu; sua kem truong khac
+            # thi action "sua-viec".
+            action = "doi-han" if set(changes) == {"due_at"} \
+                else "sua-viec"
+            entry = {"at": now, "by": caller,
+                     "from_status": status, "to_status": status,
+                     "note": history_note,
+                     "from_assigned_to": list(assignees),
+                     "to_assigned_to": list(assignees),
+                     "action": action, "changes": changes}
+            if "due_at" in changes:
+                entry["old_due_at"] = changes["due_at"]["old"]
+                entry["new_due_at"] = changes["due_at"]["new"]
             history = list(task.get("history") or [])
             history.append(entry)
             task = dict(task)
             task["schema_version"] = TASK_SCHEMA_VERSION
-            task["due_at"] = due_at
+            for key, change in changes.items():
+                task[key] = change["new"]
             task["updated_at"] = now
             task["history"] = history
             seq += 1
             self._append_event_locked(events, seq, {
-                "at": now, "kind": "task_status", "task_id": task_id,
-                "to_status": task.get("status"),
-                "record": dict(task), "history_entry": entry})
+                "at": now, "kind": "task_updated", "task_id": task_id,
+                "client_key": client_key, "fingerprint": fingerprint,
+                "record": dict(task), "changes": changes,
+                "by": caller, "note": note, "history_entry": entry})
             tasks[task_id] = task
             self._write_tasks_locked(tasks)
-            return task
+            return task, False
+
+    def delete_task(self, task_id, caller, caller_role, reason,
+                    client_key=None):
+        """(1.4.0) Xoa mem viec -> trang thai "da-xoa" (§4).
+        Chi owner / assigned_from; assigned_to -> 403. Ly do
+        (note) bat buoc. Chan khi viec da dong, con viec con
+        dang song, hoac truyen bi khoa FINAL. Tra (task, duplicate).
+        """
+        if caller_role not in ("owner", "assigned_from"):
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_delete")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CenterError(400, "note_required")
+        if len(reason) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        if find_secret_like(reason) is not None:
+            raise CenterError(400, "blocked_secret_pattern")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            task = tasks.get(task_id)
+            if task is None:
+                raise CenterError(404, "task_not_found")
+            seq, _floor = self._read_seq_locked(events)
+            # (07/12, P2-1) The he dedupe cua delete reset tai
+            # task_restored gan nhat: xoa lai cung key sau khi
+            # khoi phuc la yeu cau moi, khong phai trung.
+            generation = self._latest_event_seq(
+                events, task_id, "task_restored") or 0
+            if self._dedupe_task_event(
+                    events, task_id, "task_deleted", client_key,
+                    reason, generation):
+                return task, True
+            status = task.get("status")
+            if status == "da-xoa":
+                raise CenterError(409, "already_deleted")
+            if status in TERMINAL_STATUSES:
+                raise CenterError(409, "task_closed")
+            live_children = sum(
+                1 for item in tasks.values()
+                if isinstance(item, dict)
+                and item.get("parent_task_id") == task_id
+                and item.get("status") not in TERMINAL_STATUSES)
+            if live_children:
+                raise CenterError(409, "has_live_children",
+                                  detail={"live_children": live_children})
+            blocked, lock_reason = self._toa_soan_final_blocked_locked(
+                task, tasks)
+            if blocked:
+                raise CenterError(
+                    403, "final_locked",
+                    detail={"lock_reason": lock_reason})
+            now = now_iso()
+            assignees = _as_assignee_list(task.get("assigned_to"))
+            entry = {"at": now, "by": caller,
+                     "from_status": status, "to_status": "da-xoa",
+                     "note": reason,
+                     "from_assigned_to": list(assignees),
+                     "to_assigned_to": list(assignees),
+                     "action": "xoa-mem"}
+            history = list(task.get("history") or [])
+            history.append(entry)
+            task = dict(task)
+            task["schema_version"] = TASK_SCHEMA_VERSION
+            task["status"] = "da-xoa"
+            task["status_before_delete"] = status
+            task["deleted_by"] = caller
+            task["deleted_at"] = now
+            task["delete_reason"] = reason
+            task["updated_at"] = now
+            task["history"] = history
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "task_deleted", "task_id": task_id,
+                "client_key": client_key, "fingerprint": reason,
+                "record": dict(task), "by": caller, "reason": reason,
+                "history_entry": entry})
+            tasks[task_id] = task
+            self._write_tasks_locked(tasks)
+            return task, False
+
+    def restore_task(self, task_id, caller, caller_role, note=None,
+                     client_key=None):
+        """(1.4.0) Khoi phuc viec da-xoa ve trang thai truoc khi
+        xoa (§5). Chi owner / assigned_from. Viec con mo coi
+        (me khong con trong snapshot) -> 404 parent_task_not_found.
+        Me khoi phuc trong khi con van da-xoa: cho phep, con o
+        lai da-xoa. Tra (task, duplicate)."""
+        if caller_role not in ("owner", "assigned_from"):
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_restore")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        if note is not None and not isinstance(note, str):
+            raise CenterError(400, "bad_note")
+        if isinstance(note, str) and len(note) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        if isinstance(note, str) \
+                and find_secret_like(note) is not None:
+            raise CenterError(400, "blocked_secret_pattern")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            task = tasks.get(task_id)
+            if task is None:
+                raise CenterError(404, "task_not_found")
+            seq, _floor = self._read_seq_locked(events)
+            # (07/12, P2-1) The he dedupe cua restore reset tai
+            # task_deleted gan nhat: khoi phuc lai cung key sau
+            # khi xoa lai la yeu cau moi, khong phai trung.
+            generation = self._latest_event_seq(
+                events, task_id, "task_deleted") or 0
+            if self._dedupe_task_event(
+                    events, task_id, "task_restored", client_key,
+                    note or "", generation):
+                return task, True
+            if task.get("status") != "da-xoa":
+                raise CenterError(409, "not_deleted")
+            parent_id = task.get("parent_task_id")
+            if parent_id and parent_id not in tasks:
+                raise CenterError(404, "parent_task_not_found")
+            blocked, lock_reason = self._toa_soan_final_blocked_locked(
+                task, tasks)
+            if blocked:
+                raise CenterError(
+                    403, "final_locked",
+                    detail={"lock_reason": lock_reason})
+            now = now_iso()
+            new_status = task.get("status_before_delete") or "moi"
+            assignees = _as_assignee_list(task.get("assigned_to"))
+            entry = {"at": now, "by": caller,
+                     "from_status": "da-xoa", "to_status": new_status,
+                     "note": note,
+                     "from_assigned_to": list(assignees),
+                     "to_assigned_to": list(assignees),
+                     "action": "khoi-phuc-viec"}
+            history = list(task.get("history") or [])
+            history.append(entry)
+            task = dict(task)
+            task["schema_version"] = TASK_SCHEMA_VERSION
+            task["status"] = new_status
+            task["status_before_delete"] = None
+            task["deleted_by"] = None
+            task["deleted_at"] = None
+            task["delete_reason"] = None
+            task["updated_at"] = now
+            task["history"] = history
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "task_restored", "task_id": task_id,
+                "client_key": client_key, "fingerprint": note or "",
+                "record": dict(task), "by": caller, "note": note,
+                "history_entry": entry})
+            tasks[task_id] = task
+            self._write_tasks_locked(tasks)
+            return task, False
+
+    def hard_delete_task(self, task_id, caller, caller_role="owner",
+                         reason=None):
+        """(1.4.0) Xoa han viec (§6): CHI owner qua UI, CHI tu
+        trang thai da-xoa, KHONG co API/receiver. Xoa ban ghi
+        khoi snapshot, giu nguyen events + append tombstone
+        kind task_hard_deleted (ai xoa, khi nao). File dinh kem
+        KHONG xoa theo. client_key cua viec van giu trong dedupe
+        tao viec (su kien task_created cu van con): tao lai cung
+        key — cung noi dung hay khac noi dung — deu 409
+        client_key_conflict (07/12, P2-2: key chet theo viec,
+        khong tra ve ban ghi ghost); muon tao lai viec thi dung
+        client_key moi. Tra ban ghi viec vua xoa."""
+        if caller_role != "owner":
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_hard_delete")
+        if reason is not None and not isinstance(reason, str):
+            raise CenterError(400, "bad_note")
+        if isinstance(reason, str) and len(reason) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        if isinstance(reason, str) \
+                and find_secret_like(reason) is not None:
+            raise CenterError(400, "blocked_secret_pattern")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            task = tasks.get(task_id)
+            if task is None:
+                raise CenterError(404, "task_not_found")
+            if task.get("status") != "da-xoa":
+                raise CenterError(409, "not_deleted")
+            blocked, lock_reason = self._toa_soan_final_blocked_locked(
+                task, tasks)
+            if blocked:
+                raise CenterError(
+                    403, "final_locked",
+                    detail={"lock_reason": lock_reason})
+            children = [tid for tid, item in tasks.items()
+                        if isinstance(item, dict)
+                        and item.get("parent_task_id") == task_id]
+            if children:
+                raise CenterError(409, "has_children",
+                                  detail={"children": len(children)})
+            seq, _floor = self._read_seq_locked(events)
+            now = now_iso()
+            tombstone_reason = reason or task.get("delete_reason")
+            removed = dict(task)
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "task_hard_deleted",
+                "task_id": task_id,
+                "client_key": task.get("client_key"),
+                "record": {"task_id": task_id,
+                           "title": task.get("title"),
+                           "deleted_by": caller,
+                           "deleted_at": now,
+                           "reason": tombstone_reason,
+                           "status_before_delete":
+                               task.get("status_before_delete")},
+                "by": caller, "reason": tombstone_reason})
+            del tasks[task_id]
+            self._write_tasks_locked(tasks)
+            return removed
+
+    def set_task_due(self, task_id, due_at, by="owner", allow_change=False):
+        """Dat / doi han cho viec (Q-V040-3 + GC-E05).
+
+        (1.4.0, §3.8) HAM MONG — moi luat doi han deu qua
+        ``update_task`` (duong duy nhat cho due_at): han o tuong
+        lai, rang buoc han me/con, cam sua o da-bao-xong (409
+        task_closed), cam xoa han ve null. Wrapper nay KHONG tu
+        kiem luat rieng, chi giu 2 hanh vi cu cua chinh no:
+        dinh dang sai -> 400 bad_due_at (kiem truoc ca
+        due_already_set), va allow_change=False ma viec da co
+        han -> 400 due_already_set.
+        """
+        parsed = parse_iso_timestamp(due_at)
+        if parsed is None:
+            raise CenterError(400, "bad_due_at")
+        if not allow_change:
+            current = self.get_task(task_id)
+            if current is not None                     and current.get("due_at") is not None:
+                raise CenterError(400, "due_already_set")
+        task, _duplicate = self.update_task(
+            task_id, by, "owner", {"due_at": due_at}, note=None,
+            client_key=None)
+        return task
 
     # -- tin nhan ---------------------------------------------------------
     def append_message(self, from_account, kind, to_account, task_id,
@@ -3417,11 +4045,13 @@ class CenterStore:
                     record = row.get("record") or {}
                     if record.get("task_id"):
                         tasks[record["task_id"]] = _normalize_task(record)
-                elif kind in ("task_status", "task_reassigned"):
+                elif kind in ("task_status", "task_reassigned",
+                               "task_updated", "task_deleted",
+                               "task_restored"):
                     record = row.get("record") or {}
                     if record.get("task_id"):
                         tasks[record["task_id"]] = _normalize_task(record)
-                elif kind == "task_archived":
+                elif kind in ("task_archived", "task_hard_deleted"):
                     record = row.get("record") or {}
                     archived_id = record.get("task_id") or row.get("task_id")
                     if archived_id:
@@ -3886,6 +4516,7 @@ class CenterStore:
             terminal = {
                 tid: task for tid, task in tasks.items()
                 if task.get("status") in TERMINAL_STATUSES
+                and task.get("status") != "da-xoa"
                 and tid not in protected_tasks}
             kept_story = sum(
                 1 for tid, task in tasks.items()

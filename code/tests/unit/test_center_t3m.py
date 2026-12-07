@@ -457,7 +457,11 @@ class TestGcE05DueChange(SettingsUiFixture):
                          "2026-11-28T10:00:00+07:00")
         self.assertEqual(self.audit_entries(), [])
 
-    def test_no_due_only_set_button(self):
+    def test_no_due_only_edit_form_due_field(self):
+        # (P2-3, 07/12/2026) Viec chua co han khong con nut "Dat
+        # han" rieng: dat han qua o "Han xong" (trong) trong form
+        # "Sua viec" — van khong co link "Doi han" (chi hien khi
+        # da co han).
         record = self._make_task()
         # Xoa han truc tiep o tasks_state (create_task bat buoc co
         # han) de co viec chua co han.
@@ -469,8 +473,12 @@ class TestGcE05DueChange(SettingsUiFixture):
         session_cookie, _csrf = self.login()
         html = self.get("/center/tasks/%s" % record["task_id"],
                         session_cookie).body.decode()
-        self.assertIn("Đặt hạn", html)
+        self.assertNotIn("Đặt hạn", html)
         self.assertNotIn("Đổi hạn", html)
+        self.assertNotIn("/center/tasks/%s/due" % record["task_id"],
+                         html)
+        self.assertIn('id="center-edit-due"', html)
+        self.assertIn('name="due_at" value=""', html)
 
     def test_receiver_path_keeps_due_already_set(self):
         task = self._make_task()
