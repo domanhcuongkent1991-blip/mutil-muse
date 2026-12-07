@@ -553,13 +553,13 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
     background: var(--glass-bg);
     backdrop-filter: blur(var(--glass-blur));
     border: 1px solid var(--border); border-radius: var(--radius-lg);
-    padding: 6px 4px; gap: 4px;
+    padding: 6px 4px; gap: 2px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   }
   .bottom-link {
     flex: 1; min-width: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 2px;
-    min-height: 52px; padding: 6px 2px; border-radius: var(--radius-sm);
+    min-height: 52px; padding: 4px 1px; border-radius: var(--radius-sm);
     font-size: 12px; font-weight: 700; color: var(--text);
     text-decoration: none; position: relative; text-align: center;
   }
@@ -570,15 +570,26 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
     border-radius: var(--radius-pill);
     font-size: 11px; font-weight: 800; padding: 0 6px; line-height: 1.5;
   }
-  /* (SUA 07/12/2026) Thanh day nay co 6 muc: o <=360px moi muc chi
-     ~52px, nhan 12px de "Canh bao"/"Toa soan" co the tran; giam
-     xuong 11px de giam tran — thuc te do bang gia lap Chromium
-     07/12/2026: "Toa soan" vua 1 dong sat nut, "Trung tam"/
-     "Canh bao" van gay 2 dong nhung chu khong bi cat, chieu cao
-     thanh day giu 66px. Giu 11px cho toi khi chu nhan chot huong
-     xu ly nhan gay dong (giam font/gap). */
-  @media (max-width: 360px) {
+  /* (SUA 07/12/2026, quyet chu nhan 17:59 + tu quyet 18:17)
+     Thanh day nay co 6 muc. Buoc 1 — rut gap .bottomnav 4->2px
+     + padding .bottom-link 6px 2px->4px 1px; do bang gia lap
+     Chromium (vong 1): o 390px "Canh bao" het gay (1 dong),
+     "Trung tam" van gay 2 dong (rong ~58px > ngan sach 56,7px
+     o 12px); o 360px "Trung tam"/"Canh bao" van gay 2 dong.
+     Buoc 2 theo quyet — giam font xuong 10px CHI o <=360px:
+     "Trung tam" 10px ~48,3px < ngan sach 51,7px nen vua 1 dong.
+     Buoc 3 (TU QUYET 18:17 07/12/2026, chu nhan cho phep test
+     thu + tu quyet) — giam font xuong 11px o <=390px: "Trung
+     tam" 11px ~53,2px < ngan sach 56,7px (do Liberation Bold,
+     tuong duong Roboto tren dien thoai) nen vua 1 dong o 390px;
+     quy tac <=360px (10px) dung SAU nen van thang o 360px.
+     Chieu cao thanh day giu 66px (min-height 52 + dem khung
+     6x2 + vien 1x2). */
+  @media (max-width: 390px) {
     .bottom-link { font-size: 11px; }
+  }
+  @media (max-width: 360px) {
+    .bottom-link { font-size: 10px; }
   }
 }
 /* --- Node bat/tat (T3, v0.2.3): tieu de node + nut chevron (form

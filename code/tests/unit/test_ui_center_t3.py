@@ -758,53 +758,69 @@ class TestSuperhumanTokens(CenterFixture):
 
     def test_360px_tab_bar_fits_one_row(self):
         """Thanh day 6 muc vua 1 hang o man 360px (do bang font
-        Liberation Bold 12px — tuong duong Arial/Roboto tren dien
+        Liberation Bold — tuong duong Arial/Roboto tren dien
         thoai). (GD1 03/12/2026: thanh tab 6 muc thanh thanh day
         5 muc Tat ca/Trung tam/Chat/Canh bao/Khac; 07/12/2026:
-        them muc Toa soan thanh 6 muc.)
-        Ngan sach theo CSS that (.bottomnav left/right 10px,
-        padding 4px moi ben, gap 4px x 5 khe giua 6 muc; moi muc
-        padding 2px moi ben): (360 - 20 - 8 - 20) / 6 - 4 = 48px
-        cho nhan o 360px, 53px o 390px. Nhung nhan ngan
-        (Tat ca/Chat/Khac) phai vua 1 dong o 360px; Toa soan vua
-        1 dong o 390px; Trung tam/Canh bao duoc phep gay 2 dong
-        (da xac nhan bang gia lap Chromium 07/12/2026) nhung
-        khong duoc vuot 2 dong va chu khong bi cat. Luu y test do
-        bang 12px trong khi CSS that o <=360px la 11px nen test
-        bao thu hon thuc te (11px thi Toa soan vua 1 dong o 360px,
-        sat nut)."""
+        them muc Toa soan thanh 6 muc; 07/12/2026 17:59 quyet chu
+        nhan: rut gap/padding truoc, neu van gay thi giam font
+        xuong 10px chi o <=360px; 07/12/2026 18:17 chu nhan cho
+        phep test thu + tu quyet o 390px: giam font xuong 11px
+        o <=390px.)
+        Ngan sach moi theo CSS that (.bottomnav left/right 10px,
+        padding 4px moi ben, gap 2px x 5 khe giua 6 muc; moi muc
+        padding 1px moi ben): (360 - 20 - 8 - 10) / 6 - 2 = 51,7px
+        cho nhan o 360px, 56,7px o 390px. O 360px font that la
+        10px nen ca 6 nhan vua 1 dong; o 390px font that la 11px:
+        "Trung tam" 11px ~53,2px < 56,7px nen ca 6 nhan vua
+        1 dong (da xac nhan bang gia lap Chromium 07/12/2026
+        bien the Liberation; bien the Noto rong hon ~1px la can
+        tren bao thu, dien thoai that la vong phan quyet cuoi).
+        Khong nhan nao vuot 2 dong va chu khong bi cat."""
         from PIL import ImageFont
-        font = ImageFont.truetype(
+        font11 = ImageFont.truetype(
             "/usr/share/fonts/truetype/liberation/"
-            "LiberationSans-Bold.ttf", 12)
+            "LiberationSans-Bold.ttf", 11)
+        font10 = ImageFont.truetype(
+            "/usr/share/fonts/truetype/liberation/"
+            "LiberationSans-Bold.ttf", 10)
+        labels = ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
+                  "Toà soạn", "Khác")
+        # CSS that phai dung gia tri moi cua quyet 17:59 07/12/2026
+        # + tu quyet 18:17 07/12/2026 (11px o <=390px).
+        self.assertIn("padding: 6px 4px; gap: 2px;", APP_CSS)
+        self.assertIn("min-height: 52px; padding: 4px 1px;", APP_CSS)
+        self.assertIn(".bottom-link { font-size: 11px; }", APP_CSS)
+        self.assertIn(".bottom-link { font-size: 10px; }", APP_CSS)
         # Thanh day 6 muc: 360 - le co dinh 2x10 - dem 2x4
-        # - khe 5x4 = 312; moi muc ~52px, tru dem muc 2x2
-        # con ~48px cho nhan/dong.
-        budget = (360 - 20 - 8 - 20) / 6 - 4
-        for label in ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
-                      "Toà soạn", "Khác"):
-            width = font.getlength(label)
+        # - khe 5x2 = 322; moi muc ~53,7px, tru dem muc 2x1
+        # con ~51,7px cho nhan/dong.
+        budget = (360 - 20 - 8 - 10) / 6 - 2
+        self.assertAlmostEqual(budget, 51.67, places=2)
+        for label in labels:
+            width = font10.getlength(label)
             self.assertLessEqual(width, 2 * budget,
-                                 "%s rộng %s > 2 dòng %s"
+                                 "%s rộng %s > 2 dòng %s (10px)"
                                  % (label, width, 2 * budget))
-        for label in ("Tất cả", "Chat", "Khác"):
-            width = font.getlength(label)
+        # O 360px (font that 10px): ca 6 nhan vua 1 dong.
+        for label in labels:
+            width = font10.getlength(label)
             self.assertLessEqual(width, budget,
-                                 "%s rộng %s > %s" % (label, width, budget))
-        # 390px: khe moi muc ~57px, tru dem con ~53px cho nhan;
-        # Toa soan vua 1 dong, Trung tam/Canh bao van duoc phep
-        # gay 2 dong nhung khong vuot 2 dong.
-        budget390 = (390 - 20 - 8 - 20) / 6 - 4
-        for label in ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
-                      "Toà soạn", "Khác"):
-            width = font.getlength(label)
+                                 "%s rộng %s > %s (10px, 360px)"
+                                 % (label, width, budget))
+        # 390px: khe moi muc ~58,7px, tru dem con ~56,7px cho nhan;
+        # font that o 390px la 11px (tu quyet 18:17 07/12/2026):
+        # ca 6 nhan vua 1 dong, khong nhan nao vuot 2 dong.
+        budget390 = (390 - 20 - 8 - 10) / 6 - 2
+        self.assertAlmostEqual(budget390, 56.67, places=2)
+        for label in labels:
+            width = font11.getlength(label)
             self.assertLessEqual(width, 2 * budget390,
                                  "%s rộng %s > 2 dòng %s (390px)"
                                  % (label, width, 2 * budget390))
-        for label in ("Tất cả", "Chat", "Toà soạn", "Khác"):
-            width = font.getlength(label)
+        for label in labels:
+            width = font11.getlength(label)
             self.assertLessEqual(width, budget390,
-                                 "%s rộng %s > %s (390px)"
+                                 "%s rộng %s > %s (11px, 390px)"
                                  % (label, width, budget390))
         # Đệm chân trang đủ cho thanh đáy kể cả khi 1 nhãn xuống 2 dòng.
         self.assertIn("padding-bottom: calc(130px + "
