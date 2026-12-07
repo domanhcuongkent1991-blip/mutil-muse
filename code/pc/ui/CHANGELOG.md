@@ -16,6 +16,22 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.3.2 — 07/12/2026
+
+- Sửa lỗi 1 mobile: form chat dính đáy trên mobile khi có phông
+  nền bị nền kính trong suốt làm chữ/tin phía sau lộ mờ qua form.
+  Nay form có nền đặc `var(--page)` (đúng giá trị nền trang khi có
+  phông nền) kèm viền trên và bóng hướng lên qua token mới
+  `--shadow-top`; chỉ áp mobile (<=699px). Không đổi DOM/JS, không
+  đụng lỗi L1.
+- Sửa lỗi 2 mobile: thanh đáy mobile thêm mục Toà soạn thành 6 mục
+  (Tất cả / Trung tâm / Chat / Cảnh báo / Toà soạn / Khác), mục
+  Toà soạn có huy hiệu chờ riêng, mục Khác chỉ sáng khi ở trang
+  ngoài 5 mục đầu; nhãn thu xuống 11px ở màn <=360px. (Nhãn
+  "Trung tâm"/"Cảnh báo" vẫn có thể gãy 2 dòng ở 360px/390px theo
+  đo giả lập — chữ không bị cắt; hướng xử lý diện mạo chờ chủ nhân
+  chốt.)
+
 ## 1.3.1 — 07/12/2026
 
 - Sửa lỗi M1 module Toà soạn: hướng brief trong file nháp bị

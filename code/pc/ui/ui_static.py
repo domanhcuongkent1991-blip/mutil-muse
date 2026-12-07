@@ -43,6 +43,11 @@ APP_CSS = """
   --radius-sm: 12px; --radius-md: 16px; --radius-lg: 20px;
   --radius-pill: 999px;
   --shadow-soft: 0 2px 10px rgba(41, 40, 39, 0.08);
+  /* (SUA chat mobile 07/12/2026) Bong huong len cho form dinh
+     day mobile: tach form khoi tin nhan phia tren khi cuon. Di
+     qua token theo luat test_style_tokens_present (moi bong phai
+     qua token, tru bong thanh tab mobile). */
+  --shadow-top: 0 -4px 12px rgba(0, 0, 0, 0.35);
   /* Token cai dat giao dien (GD1 03/12/2026): co chu, do gon,
      kinh, thanh ben, scrim nen anh. Gia tri mac dinh = hien tai. */
   --accent-ink: #ffffff;
@@ -467,7 +472,7 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
 /* --- Thanh ben dieu huong (GD1 03/12/2026 — thay thanh tab ngang):
    desktop 264px nhom Dieu hanh/Kenh/Quan tri, thu gon 72px bang
    khoa sidebar; tablet 721-1099px luon dang bieu tuong 72px;
-   mobile <=720px an thanh ben, dung thanh day 5 muc (.bottomnav).
+   mobile <=720px an thanh ben, dung thanh day 6 muc (.bottomnav).
    Cung mot DOM (link may chu render), thu/mo chi doi CSS theo
    data-sidebar nen hop dong DOM/JS chat khong doi. --- */
 .tabs {
@@ -564,6 +569,16 @@ h3 { font-size: 21px; margin: 16px 0 6px; font-weight: 500; }
     background: var(--red); color: #fff;
     border-radius: var(--radius-pill);
     font-size: 11px; font-weight: 800; padding: 0 6px; line-height: 1.5;
+  }
+  /* (SUA 07/12/2026) Thanh day nay co 6 muc: o <=360px moi muc chi
+     ~52px, nhan 12px de "Canh bao"/"Toa soan" co the tran; giam
+     xuong 11px de giam tran — thuc te do bang gia lap Chromium
+     07/12/2026: "Toa soan" vua 1 dong sat nut, "Trung tam"/
+     "Canh bao" van gay 2 dong nhung chu khong bi cat, chieu cao
+     thanh day giu 66px. Giu 11px cho toi khi chu nhan chot huong
+     xu ly nhan gay dong (giam font/gap). */
+  @media (max-width: 360px) {
+    .bottom-link { font-size: 11px; }
   }
 }
 /* --- Node bat/tat (T3, v0.2.3): tieu de node + nut chevron (form
@@ -1125,6 +1140,26 @@ html[data-bg]:not([data-bg="none"]) .center-chat-section .center-sender-filter {
 }
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-form {
   padding: 8px 10px;
+}
+/* (SUA chat mobile 07/12/2026, phuong an A — BAO-CAO-CHAN-DOAN
+   loi-chat-dien-thoai-07-12) Mobile + co phong nen: form dinh day
+   (sticky bottom: 90px) cuon qua khung chat, nen kinh
+   var(--surface) chi dac 70% nen chu/tin phia sau lo mo qua form
+   (chu bong "Hoi qua trung tam", the tin, nut "Xoa tin" bi dai mo
+   phu). Ep nen dac bang var(--page) kem vien tren + bong do de
+   ranh gioi form/khung chat ro. Luat nay chi ap khi co phong nen,
+   luc do --page chinh la nen trang dac nen gia tri tinh toan
+   khong doi so voi viet cung; dong thoi tu theo theme neu gia tri
+   --page doi. Dat SAU luat kinh o tren (cung do dac hieu) de thang
+   theo thu tu nguon; chi ap mobile (<=699px) vi desktop form
+   position: static, trang khong cuon qua form. Khong doi DOM/JS,
+   khong cham loi L1. */
+@media (max-width: 699px) {
+  html[data-bg]:not([data-bg="none"]) .center-chat-section .center-chat-form {
+    background: var(--page);
+    border-top: 1px solid var(--border);
+    box-shadow: var(--shadow-top);
+  }
 }
 html[data-bg]:not([data-bg="none"]) .center-chat-section .center-round-stopped {
   background: var(--surface);

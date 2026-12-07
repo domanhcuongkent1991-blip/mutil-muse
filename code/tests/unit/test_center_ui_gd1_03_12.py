@@ -3,7 +3,7 @@
 cài đặt giao diện.
 
 Phạm vi: thanh bên 264px/72px theo khóa ``sidebar``, thanh trên
-gọn + segmented Sáng/Tối giữ tab, thanh đáy mobile 5 mục, 7 khóa
+gọn + segmented Sáng/Tối giữ tab, thanh đáy mobile 6 mục, 7 khóa
 giao diện phía máy chủ (giá trị lạ -> 400), theme ``system`` bằng
 media query, tương phản 4 màu nhấn × 2 theme ≥ 4.5:1, route nền
 preset cùng nguồn, nháp chat sống qua đổi giao diện/thanh bên.
@@ -343,15 +343,24 @@ class TestSidebarRender(Gd1Fixture):
                      'href="/settings"'):
             self.assertIn(href, html)
 
-    def test_bottomnav_five_items(self):
+    def test_bottomnav_six_items(self):
+        # (SUA 07/12/2026, phuong an A) Thanh day mobile co 6 muc:
+        # them "Toa soan" truoc "Khac" de module co duong vao mobile.
         html = ui_pages.tabs_nav_html("chat", 2, 1, 3, True)
         self.assertIn('class="bottomnav"', html)
         items = re.findall(r'class="bottom-link[^"]*" href="([^"]+)"',
                            html)
         self.assertEqual(items, ["/?tab=all", "/?tab=center",
                                  "/?tab=chat", "/?tab=alerts",
-                                 "/settings"])
+                                 "/toa-soan", "/settings"])
+        self.assertIn(">Toà soạn", html)
         self.assertIn(">Khác", html)
+        # Dang o trang Toa soan: muc Toa soan sang, "Khac" khong sang.
+        html = ui_pages.tabs_nav_html("toa-soan", 0, 0, 0, False)
+        self.assertIn('class="bottom-link is-active" href="/toa-soan"',
+                      html)
+        self.assertNotIn(
+            'class="bottom-link is-active" href="/settings"', html)
 
     def test_sidebar_toggle_button_in_topbar(self):
         cookie, _csrf = self.login()

@@ -352,10 +352,12 @@ class TestTokens34(unittest.TestCase):
         # (03/12/2026: them 4 token nen anh tu chon + dinh dang
         # chu --bg-overlay/--font-family/--fw-base/--lh-base,
         # cung khong tinh vao 34 token bang §8.4.)
+        # (07/12/2026: them 1 token --shadow-top — bong huong len
+        # cua form dinh day mobile, cung khong tinh vao 34 token.)
         for token in ("--bg-overlay", "--font-family", "--fw-base",
                       "--lh-base"):
             self.assertIn(token, light, token)
-        self.assertEqual(len(light), 34 + 4 + 5 + 10 + 3 + 4)
+        self.assertEqual(len(light), 34 + 4 + 5 + 10 + 3 + 4 + 1)
 
     def test_no_grid_or_glow_tokens(self):
         # Q8: lưới/phát sáng BỎ — token --grid/--glow không tồn tại.
@@ -597,11 +599,14 @@ class TestDarkFlat(unittest.TestCase):
         # van cam phat sang/luoi o test ke ben.) Bong thanh tab
         # mobile giu nguyen; moi box-shadow khac phai di qua
         # token --shadow-soft.
+        # (07/12/2026: them --shadow-top — bong huong len cua form
+        # dinh day mobile; van la token, khong phai gia tri cung.)
         self.assertIn("0 4px 16px rgba(0, 0, 0, 0.25)", APP_CSS)
         for line in APP_CSS.splitlines():
             if "box-shadow:" in line:
                 self.assertTrue(
                     "var(--shadow-soft)" in line
+                    or "var(--shadow-top)" in line
                     or "0 4px 16px rgba(0, 0, 0, 0.25)" in line
                     or "box-shadow: none" in line,
                     line)
