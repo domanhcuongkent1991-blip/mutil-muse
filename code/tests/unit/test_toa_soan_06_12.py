@@ -196,6 +196,115 @@ class ToaSoanFixture(unittest.TestCase):
                          "dem-o-da-nang")
         self.assertEqual(reader.slugify("!!!"), "truyen")
 
+    def test_split_brief_brief_first(self):
+        # Huong da chot (ban va 1.3.1, M1): brief DAU file, truyen
+        # SAU dong phan cach. Mau lay theo cau truc file nhap that
+        # chuong-001_v1_nhap.md cua truyen thu "Nguoi giu den".
+        brief = ("BRIEF CHUONG 001\nPhai giu:\n- Thao mo tiem ngay "
+                 "dau (HL-01)\nPhai tranh:\n- Khong co khach (HL-03)")
+        story = "Buoi sang dau tien, Thao mo canh cua go.\n\nDen sang."
+        text = "%s\n%s\n%s" % (brief, reader.BRIEF_MARKER, story)
+        story_out, brief_out = reader.split_brief(text)
+        self.assertEqual(story_out, story)
+        self.assertEqual(brief_out, brief)
+        self.assertNotIn("Phai giu", story_out)
+        self.assertNotIn("Buoi sang", brief_out)
+
+    def test_split_brief_no_marker(self):
+        story, brief = reader.split_brief(CHAPTER_TEXT)
+        self.assertEqual(story, CHAPTER_TEXT)
+        self.assertIsNone(brief)
+
+    def test_split_brief_only_brief(self):
+        brief = "BRIEF CHUONG 001\nPhai giu:\n- Thao mo tiem"
+        text = "%s\n%s" % (brief, reader.BRIEF_MARKER)
+        story, brief_out = reader.split_brief(text)
+        self.assertEqual(story, "")
+        self.assertEqual(brief_out, brief)
+
+    def test_split_brief_marker_first_empty_brief(self):
+        story = "Buoi sang dau tien, Thao mo canh cua go."
+        text = "%s\n%s" % (reader.BRIEF_MARKER, story)
+        story_out, brief_out = reader.split_brief(text)
+        self.assertEqual(story_out, story)
+        self.assertEqual(brief_out, "")
+
+    def test_split_brief_old_direction_not_swapped(self):
+        # File viet theo huong CU (truyen truoc, brief sau) KHONG
+        # duoc tu dao nguoc: quy tac moi doc phan truoc dong phan
+        # cach la brief. File cu phai viet lai, khong tu sua ngam.
+        text = ("Truyen cu viet truoc.\n%s\nBRIEF CU\nPhai giu: x"
+                % reader.BRIEF_MARKER)
+        story, brief = reader.split_brief(text)
+        self.assertEqual(brief, "Truyen cu viet truoc.")
+        self.assertEqual(story, "BRIEF CU\nPhai giu: x")
+
+    def test_lock_condition_6_brief_first_draft(self):
+        # Dieu kien khoa 6: FINAL (chi truyen, khong brief) khop
+        # ban nhap da kiem sau khi tach brief huong moi. Voi code
+        # cu (huong nguoc) thi ban nhap bi doc thanh brief nen
+        # dieu kien 6 rot va chuong khong khoa duoc.
+        brief = "BRIEF CHUONG 001\nPhai giu:\n- Thao mo tiem"
+        story = "Buoi sang dau tien, Thao mo canh cua go."
+        parent = self._task(
+            "owner", "TOASOAN %s | %s" % (SLUG, TITLE),
+            "TONG-CHUONG: 2", ["muse-chinh"],
+            leader="muse-chinh")
+        outline = self._task(
+            "muse-chinh", "TOASOAN %s GIAN-KHUNG" % SLUG, "Khung",
+            ["muse-phu"], parent=parent["task_id"])
+        self._confirm(outline)
+        gate_a = self._task(
+            "owner", "TOASOAN %s CONG-A" % SLUG, "Duyệt khung",
+            ["muse-chinh"])
+        self._status(gate_a, "da-nhan", "muse-chinh", "assigned_to")
+        self._status(gate_a, "dang-lam", "muse-chinh", "assigned_to")
+        self._status(gate_a, "da-bao-xong", "muse-chinh",
+                     "assigned_to")
+        self._status(gate_a, "da-xac-nhan", "owner", "owner")
+        chapter = self._task(
+            "muse-chinh", "TOASOAN %s C001 VIET" % SLUG, "Viết",
+            ["muse-phu"], parent=parent["task_id"])
+        draft = self._attach(
+            "muse-phu", chapter["task_id"],
+            "%s-chuong-001_v1_nhap.md" % SLUG,
+            "%s\n%s\n%s" % (brief, reader.BRIEF_MARKER, story))
+        check = self._task(
+            "muse-chinh", "TOASOAN %s KIEM-LO-C001-C001" % SLUG,
+            "Kiểm lô", ["muse-ba"], parent=parent["task_id"])
+        self.counter += 1
+        self.store.append_message(
+            "muse-ba", "hoi", None, check["task_id"],
+            "KET-QUA-KIEM: DAT", "m-%012x" % self.counter)
+        final = self._attach("muse-chinh", chapter["task_id"],
+                             "%s-chuong-001_FINAL.md" % SLUG, story)
+        self._confirm(chapter)
+        self._confirm(check)
+        sha = hashlib.sha256(story.encode("utf-8")).hexdigest()
+        self._attach(
+            "muse-chinh", parent["task_id"],
+            "%s-MA-BAM-FINAL.md" % SLUG,
+            "CHUONG 001 | %s | %s | %s | 2026-12-06T22:00:00+07:00"
+            " | muse-chinh"
+            % (final["file_id"], final["file_name"], sha))
+        content = reader.chapter_content(
+            self.store.toa_soan_snapshot(), SLUG, 1)
+        _view, chapter_view, _chosen, story_text, brief_text = content
+        # Mac dinh mo ban FINAL chinh thuc: chi truyen, khong brief.
+        self.assertEqual(story_text, story)
+        self.assertIsNone(brief_text)
+        # Mo rieng ban nhap: truyen tach dung, brief tach rieng.
+        content = reader.chapter_content(
+            self.store.toa_soan_snapshot(), SLUG, 1,
+            file_id=draft["file_id"])
+        _view, _cv, _chosen, story_text, brief_text = content
+        self.assertEqual(story_text, story)
+        self.assertEqual(brief_text, brief)
+        chapter = self._detail()["chapters"][0]
+        self.assertTrue(chapter["locked"],
+                        chapter["missing_conditions"])
+        self.assertEqual(chapter["status_label"], "Đã khóa")
+
     def test_pages_render(self):
         from pc.ui import ui_toa_soan_pages
         self._story()

@@ -16,6 +16,18 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.3.1 — 07/12/2026
+
+- Sửa lỗi M1 module Toà soạn: hướng brief trong file nháp bị
+  ngược — `split_brief` coi phần trước dòng phân cách là truyện
+  và phần sau là brief, trong khi quy trình Toà soạn và skill
+  viết chương chốt brief đặt ĐẦU file, truyện ở SAU dòng phân
+  cách. Nay tách đúng hướng: brief trước, truyện sau; file
+  không có dòng phân cách thì toàn bộ là truyện; file chỉ có
+  brief thì truyện rỗng. Điều kiện khóa 6 (FINAL khớp bản nháp
+  đã kiểm sau khi tách brief) nhờ đó tính đúng với file nháp
+  thật. Thiết kế giai đoạn 3 v0.2 §3.3/§3.4 sửa theo hướng mới.
+
 ## 1.3.0 — 06/12/2026
 
 - Module Toà soạn bản đầu: trang danh sách truyện, chi tiết
