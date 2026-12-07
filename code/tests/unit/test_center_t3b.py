@@ -997,9 +997,12 @@ class TestUiChatCssJs(T3bUiFixture):
         # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
         # qua token --shadow-soft + bong thanh tab mobile cu;
         # khong bong ghi cung nao khac.)
+        # (07/12/2026: them --shadow-top — bong huong len cua form
+        # dinh day mobile; van la token, khong phai gia tri cung.)
         for line in APP_CSS.splitlines():
             if "box-shadow:" in line:
                 self.assertTrue("var(--shadow-soft)" in line
+                                or "var(--shadow-top)" in line
                                 or "0 4px 16px" in line
                                 or "box-shadow: none" in line, line)
 

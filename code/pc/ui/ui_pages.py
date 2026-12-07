@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 
 
 def _browser_title(title):
@@ -573,9 +573,9 @@ def sidebar_nav_html(active_key, open_alert_count=0,
     mục tab giữ ``data-tab`` + huy hiệu như thanh tab cũ (Cảnh báo:
     cảnh báo đang mở chưa xác nhận — chỉ tín hiệu phía máy tính,
     UI5; Trung tâm: việc quá hạn; Chat: tổng chưa đọc + "@").
-    Thanh đáy (mobile ≤720px): 5 mục Tất cả / Trung tâm / Chat /
-    Cảnh báo / Khác (Khác -> Cài đặt; đang ở trang ngoài 4 mục đầu
-    thì Khác sáng). Cùng một DOM cho cả 2 trạng thái thanh bên —
+    Thanh đáy (mobile ≤720px): 6 mục Tất cả / Trung tâm / Chat /
+    Cảnh báo / Toà soạn / Khác (Khác -> Cài đặt; đang ở trang ngoài
+    5 mục đầu thì Khác sáng). Cùng một DOM cho cả 2 trạng thái thanh bên —
     thu/mở chỉ đổi CSS theo ``data-sidebar``.
     """
     parts = []
@@ -605,21 +605,28 @@ def sidebar_nav_html(active_key, open_alert_count=0,
                        icon, label_html, badge))
     sidebar = ('<nav class="tabs" aria-label="Điều hướng chính">%s</nav>'
                % "".join(parts))
+    # (SUA 07/12/2026, phuong an A — BAO-CAO-CHAN-DOAN
+    # loi-chat-dien-thoai-07-12) Them "Toa soan" vao thanh day
+    # mobile: truoc day chi co trong thanh ben desktop nen mobile
+    # mat duong vao module. Dat truoc "Khac" de "Khac" van la muc
+    # cuoi (du phong cho trang ngoai danh sach).
     bottom_items = (("all", "Tất cả", "/?tab=all"),
                     ("center", "Trung tâm", "/?tab=center"),
                     ("chat", "Chat", "/?tab=chat"),
                     ("alerts", "Cảnh báo", "/?tab=alerts"),
+                    ("toa-soan", "Toà soạn", "/toa-soan"),
                     ("settings", "Khác", "/settings"))
     bottom_parts = []
     for key, label, href in bottom_items:
         if key == "settings":
             active = active_key not in ("all", "center", "chat",
-                                        "alerts")
+                                        "alerts", "toa-soan")
         else:
             active = key == active_key
         cls = "bottom-link is-active" if active else "bottom-link"
         badge = _nav_badges(key, open_alert_count, overdue_task_count,
-                            center_unread_total, center_has_mention)
+                            center_unread_total, center_has_mention,
+                            toa_soan_waiting)
         bottom_parts.append(
             '<a class="%s" href="%s">%s%s</a>'
             % (cls, esc(href), esc(label), badge))

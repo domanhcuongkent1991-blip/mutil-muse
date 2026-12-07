@@ -291,9 +291,12 @@ class TestPreviewCssJs(unittest.TestCase):
         # (GD3 03/12/2026) Bong mem theo token --shadow-soft da
         # duyet o GD1/GD2/GD3: moi dong box-shadow phai dung token
         # (hoac bong thanh tab mobile cu), khong bong ghi cung moi.
+        # (07/12/2026: them --shadow-top — bong huong len cua form
+        # dinh day mobile; van la token, khong phai gia tri cung.)
         for line in APP_CSS.splitlines():
             if "box-shadow:" in line:
                 self.assertTrue("var(--shadow-soft)" in line
+                                or "var(--shadow-top)" in line
                                 or "0 4px 16px" in line
                                 or "box-shadow: none" in line, line)
         # NS-A1: khoi CSS cua anh <img> KHONG duoc dat background -

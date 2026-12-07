@@ -713,6 +713,8 @@ class TestSuperhumanTokens(CenterFixture):
         # (03/12/2026 — thiet ke MuseHub da duyet: bong mem
         # tiet che qua token --shadow-soft; bong thanh tab
         # mobile giu nguyen, moi bong khac phai qua token.)
+        # (07/12/2026: them --shadow-top — bong huong len cua form
+        # dinh day mobile; van la token, khong phai gia tri cung.)
         shadows = [line for line in APP_CSS.splitlines()
                    if "box-shadow" in line]
         self.assertTrue(any("0 4px 16px" in line for line in shadows))
@@ -720,6 +722,7 @@ class TestSuperhumanTokens(CenterFixture):
             # "box-shadow: none" la tat bong (khung chat phang bo
             # sung 03/12/2026), khong phai bong ngoai token.
             self.assertTrue("var(--shadow-soft)" in line
+                            or "var(--shadow-top)" in line
                             or "0 4px 16px" in line
                             or "box-shadow: none" in line, line)
         # Viền 2px trung tính đã về 1px; chỉ còn 2px báo lỗi/cảnh báo.
@@ -754,19 +757,32 @@ class TestSuperhumanTokens(CenterFixture):
             self.assertNotIn("<details", section)
 
     def test_360px_tab_bar_fits_one_row(self):
-        """Thanh day 5 muc vua 1 hang o man 360px (do bang font
+        """Thanh day 6 muc vua 1 hang o man 360px (do bang font
         Liberation Bold 12px — tuong duong Arial/Roboto tren dien
         thoai). (GD1 03/12/2026: thanh tab 6 muc thanh thanh day
-        5 muc Tat ca/Trung tam/Chat/Canh bao/Khac.)"""
+        5 muc Tat ca/Trung tam/Chat/Canh bao/Khac; 07/12/2026:
+        them muc Toa soan thanh 6 muc.)
+        Ngan sach theo CSS that (.bottomnav left/right 10px,
+        padding 4px moi ben, gap 4px x 5 khe giua 6 muc; moi muc
+        padding 2px moi ben): (360 - 20 - 8 - 20) / 6 - 4 = 48px
+        cho nhan o 360px, 53px o 390px. Nhung nhan ngan
+        (Tat ca/Chat/Khac) phai vua 1 dong o 360px; Toa soan vua
+        1 dong o 390px; Trung tam/Canh bao duoc phep gay 2 dong
+        (da xac nhan bang gia lap Chromium 07/12/2026) nhung
+        khong duoc vuot 2 dong va chu khong bi cat. Luu y test do
+        bang 12px trong khi CSS that o <=360px la 11px nen test
+        bao thu hon thuc te (11px thi Toa soan vua 1 dong o 360px,
+        sat nut)."""
         from PIL import ImageFont
         font = ImageFont.truetype(
             "/usr/share/fonts/truetype/liberation/"
             "LiberationSans-Bold.ttf", 12)
-        # Thanh day: 360 - le co dinh 2x10 - dem 2x4 - khe 4x4 = 316;
-        # moi muc ~63px, tru dem muc 2x2 con ~59px cho nhan/dong.
-        budget = (360 - 20 - 8 - 16) / 5 - 4
+        # Thanh day 6 muc: 360 - le co dinh 2x10 - dem 2x4
+        # - khe 5x4 = 312; moi muc ~52px, tru dem muc 2x2
+        # con ~48px cho nhan/dong.
+        budget = (360 - 20 - 8 - 20) / 6 - 4
         for label in ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
-                      "Khác"):
+                      "Toà soạn", "Khác"):
             width = font.getlength(label)
             self.assertLessEqual(width, 2 * budget,
                                  "%s rộng %s > 2 dòng %s"
@@ -775,6 +791,21 @@ class TestSuperhumanTokens(CenterFixture):
             width = font.getlength(label)
             self.assertLessEqual(width, budget,
                                  "%s rộng %s > %s" % (label, width, budget))
+        # 390px: khe moi muc ~57px, tru dem con ~53px cho nhan;
+        # Toa soan vua 1 dong, Trung tam/Canh bao van duoc phep
+        # gay 2 dong nhung khong vuot 2 dong.
+        budget390 = (390 - 20 - 8 - 20) / 6 - 4
+        for label in ("Tất cả", "Trung tâm", "Chat", "Cảnh báo",
+                      "Toà soạn", "Khác"):
+            width = font.getlength(label)
+            self.assertLessEqual(width, 2 * budget390,
+                                 "%s rộng %s > 2 dòng %s (390px)"
+                                 % (label, width, 2 * budget390))
+        for label in ("Tất cả", "Chat", "Toà soạn", "Khác"):
+            width = font.getlength(label)
+            self.assertLessEqual(width, budget390,
+                                 "%s rộng %s > %s (390px)"
+                                 % (label, width, budget390))
         # Đệm chân trang đủ cho thanh đáy kể cả khi 1 nhãn xuống 2 dòng.
         self.assertIn("padding-bottom: calc(130px + "
                       "env(safe-area-inset-bottom))", APP_CSS)
