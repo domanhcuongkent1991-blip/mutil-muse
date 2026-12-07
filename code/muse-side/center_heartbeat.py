@@ -18,6 +18,13 @@ Trang thai ben tai ``<root>/center_heartbeat/<account_id>.json``:
   cong cuoi / dau tien trong boot hien tai.
 - ``previous_boot_last_plan_done_at``: moc plan_done cuoi cua boot
   truoc, de tinh khoang trong khi may dung.
+- ``boot_history``: danh sach cac boot da ket thuc (toi da 50 muc
+  gan nhat), moi muc gom boot_id, cac moc dau/cuoi plan_done va
+  poll_ok cua boot do, ``ended_at`` (luc phat hien boot moi) va
+  ``gap_seconds`` (khoang trong tu plan_done cuoi boot cu toi luc
+  phat hien boot moi; None neu boot cu chua co plan_done nao).
+  Giu lich su de do duoc khoang trong qua nhieu lan thay may ao,
+  thay vi chi giu 1 boot truoc (07/12/2026).
 - ``updated_at``: epoch lan ghi cuoi.
 
 Ky luat ghi (python_race_discipline): mot file khoa flock rieng
@@ -41,6 +48,9 @@ HEARTBEAT_DIRNAME = "center_heartbeat"
 # Nguong canh bao nhip tim qua cu: chu ky lap ke hoach chay moi vai
 # giay khi he song, nen 10 phut khong co plan_done la bat thuong.
 STALE_AFTER_SECONDS = 600
+# Lich su boot giu lai (07/12/2026): du de do khoang trong qua
+# nhieu lan thay may ao, file van nho (moi muc ~8 truong so/chuoi).
+BOOT_HISTORY_MAX_ENTRIES = 50
 
 
 def heartbeat_path(root, account_id):
@@ -80,8 +90,19 @@ def _empty_state(account_id):
         "first_poll_ok_at": None,
         "last_poll_ok_at": None,
         "previous_boot_last_plan_done_at": None,
+        "boot_history": [],
         "updated_at": None,
     }
+
+
+def _normalize_state(state, account_id):
+    """Chuan hoa trang thai doc tu dia: file cu chua co
+    boot_history, file la thi boot_history phai la danh sach."""
+    state["account_id"] = account_id
+    history = state.get("boot_history")
+    if not isinstance(history, list):
+        state["boot_history"] = []
+    return state
 
 
 def _load_locked(root, account_id):
@@ -91,8 +112,7 @@ def _load_locked(root, account_id):
         for key in state:
             if key in data:
                 state[key] = data[key]
-    state["account_id"] = account_id
-    return state
+    return _normalize_state(state, account_id)
 
 
 def _save_locked(root, account_id, state, now):
@@ -104,7 +124,10 @@ def _save_locked(root, account_id, state, now):
 def _apply_boot_locked(state, boot_id, now):
     """Cap nhat boot trong trang thai da giu khoa. Tra ve dict mo ta
     chuyen boot (``changed``, ``gap_seconds``) hoac None neu boot
-    khong doi/khong doc duoc."""
+    khong doi/khong doc duoc. Boot cu (neu co) duoc ghi vao
+    ``boot_history`` truoc khi reset moc, de do duoc khoang trong
+    qua nhieu lan thay may (07/12/2026); boot dau tien (chua co
+    boot cu) khong ghi lich su."""
     if not boot_id:
         return None
     if state.get("boot_id") == boot_id:
@@ -113,6 +136,21 @@ def _apply_boot_locked(state, boot_id, now):
     gap = None
     if isinstance(previous_last, (int, float)) and previous_last > 0:
         gap = max(0.0, float(now) - float(previous_last))
+    if state.get("boot_id"):
+        history = state.get("boot_history")
+        if not isinstance(history, list):
+            history = []
+        history = history + [{
+            "boot_id": state.get("boot_id"),
+            "boot_first_seen_at": state.get("boot_first_seen_at"),
+            "first_plan_done_at": state.get("first_plan_done_at"),
+            "last_plan_done_at": previous_last,
+            "first_poll_ok_at": state.get("first_poll_ok_at"),
+            "last_poll_ok_at": state.get("last_poll_ok_at"),
+            "ended_at": now,
+            "gap_seconds": gap,
+        }]
+        state["boot_history"] = history[-BOOT_HISTORY_MAX_ENTRIES:]
     state["previous_boot_last_plan_done_at"] = previous_last
     state["boot_id"] = boot_id
     state["boot_first_seen_at"] = now
@@ -174,8 +212,7 @@ def read_heartbeat(root, account_id):
         for key in state:
             if key in data:
                 state[key] = data[key]
-    state["account_id"] = account_id
-    return state
+    return _normalize_state(state, account_id)
 
 
 def boot_durations(state):
@@ -195,6 +232,23 @@ def boot_durations(state):
             out["boot_to_first_poll_ok_seconds"] = max(
                 0.0, float(first_poll) - float(boot_at))
     return out
+
+
+def boot_gaps(state):
+    """Khoang trong (giay) cua tung boot da ket thuc trong lich su,
+    theo thu tu cu -> moi; muc chua co plan_done nao thi bo qua
+    (gap None — khong do duoc, khong tinh la 0)."""
+    gaps = []
+    history = state.get("boot_history")
+    if not isinstance(history, list):
+        return gaps
+    for entry in history:
+        if not isinstance(entry, dict):
+            continue
+        gap = entry.get("gap_seconds")
+        if isinstance(gap, (int, float)) and not isinstance(gap, bool):
+            gaps.append(float(gap))
+    return gaps
 
 
 def stale_check(root, account_id, now=None,

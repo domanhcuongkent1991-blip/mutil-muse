@@ -9,6 +9,19 @@ client_key nen thu lai khong sinh viec trung.
 
 ``client_key`` cua moi viec con suy ra tu ma viec me + tai khoan
 nhan viec, nen chay lai ca dot tao viec cung khong sinh trung.
+
+(07/12/2026) Cung mot ``parent_code`` + cung mot tai khoan chi tao
+duoc DUNG MOT viec con: viec con thu hai (khac tieu de/noi dung)
+cho cung tai khoan thi hub tra 409 ``client_key_conflict`` (gap
+that: viec con C002 cho muse-1992-a bi 409 ca 5 lan thu vi dung
+chung parent_code voi C001). Cach tam: moi viec con dung mot
+``parent_code`` rieng — ``<ma-viec-me>-c001``, ``-c002``... (vi du
+``t-453b53bed654-c001`` cho C001); ``parent_task_id`` van la ma
+viec me de hub kiem han/tran/cam long truong nhom. Ham
+``create_child_tasks`` nhan ``parent_code`` rieng theo tung viec
+con qua khoa ``parent_code`` trong dict con; CLI nhan 1
+``--parent-code`` moi lan goi (goi rieng tung chuong). Day la cach
+tam, cho sua goc o phia hub (chong trung theo tung viec con).
 """
 
 from __future__ import annotations
@@ -118,7 +131,13 @@ def create_child_tasks(config, parent_code, children, post_fn=None,
                        parent_task_id=None):
     """Tao tuan tu cac viec con, gian nhip giua cac lan tao.
 
-    ``children``: list dict {title, body, assignee, due_at?, kind?}.
+    ``children``: list dict {title, body, assignee, due_at?, kind?,
+    parent_code?, parent_task_id?}. Moi viec con co the mang
+    ``parent_code`` rieng (mac dinh dung ``parent_code`` chung cua
+    dot): bat buoc khi tao nhieu viec con cho CUNG mot tai khoan
+    duoi mot viec me — hub chong trung theo client_key =
+    sha(parent_code|tai khoan) nen chung parent_code thi viec con
+    thu hai tro di bi 409 client_key_conflict (07/12/2026).
     Tra ve list ket qua theo dung thu tu dau vao; viec con loi vinh
     vien thi ghi {"assignee": ..., "error": ...} va di tiep viec
     sau (truong nhom thay ro phan nao hong)."""
@@ -129,7 +148,8 @@ def create_child_tasks(config, parent_code, children, post_fn=None,
             sleep_fn(pace_seconds)
         try:
             result = create_child_task(
-                config, parent_code, child["title"], child["body"],
+                config, child.get("parent_code") or parent_code,
+                child["title"], child["body"],
                 child["assignee"], due_at=child.get("due_at"),
                 kind=child.get("kind", "khac"), post_fn=post_fn,
                 sleep_fn=sleep_fn, pace_seconds=pace_seconds,
