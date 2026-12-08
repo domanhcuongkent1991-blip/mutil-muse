@@ -692,6 +692,32 @@ class _StoryHelper:
             parent_task_id=parent)
         return task
 
+    def _inject_parent(self, slug=SLUG, title=None):
+        """Gieo truc tiep 1 viec me vao snapshot (khong qua
+        create_task) — mo phong du lieu cu ton tai truoc khi co
+        chan tao trung slug (08/12, N1)."""
+        self.counter += 1
+        task_id = "t-inject%012x" % self.counter
+        now = datetime.now(timezone.utc).isoformat()
+        task = {
+            "schema_version": store_mod.TASK_SCHEMA_VERSION,
+            "task_id": task_id,
+            "title": "TOASOAN %s | %s" % (slug, title or TITLE),
+            "body": "TONG-CHUONG: 2", "kind": "viet",
+            "created_by": "owner", "assigned_from": "owner",
+            "assigned_to": ["muse-chinh"], "reported_by": [],
+            "refused_by": [], "source_msg_id": None,
+            "status": "moi", "due_at": DUE_FUT,
+            "created_at": now, "updated_at": now, "seen_at": None,
+            "history": [], "client_key": "inject-%d" % self.counter,
+            "leader_account": "muse-chinh", "parent_task_id": None,
+        }
+        with self.store._locked():
+            tasks = self.store._read_tasks_locked()
+            tasks[task_id] = task
+            self.store._write_tasks_locked(tasks)
+        return task
+
     def _status2(self, task, status, caller, role):
         self.store.change_status(task["task_id"], status, caller,
                                  role, "", self._key())
@@ -891,9 +917,9 @@ class TestFinalLock(StoreFixture, _StoryHelper):
         # deu 403 (ca viec me khong co file cua rieng no, vi
         # bang chung FINAL tinh theo slug).
         parent_a, chapter_a, _fa = self._story(slug="truyen-x")
-        parent_b = self._task2(
-            "owner", "TOASOAN truyen-x | Truyen X",
-            "TONG-CHUONG: 2", ["muse-chinh"], leader="muse-chinh")
+        # (08/12, N1) Viec me thu 2 gieo truc tiep vao snapshot:
+        # create_task nay da chan tao trung slug live (409).
+        parent_b = self._inject_parent("truyen-x", "Truyen X")
         stories, _u = reader._analyze(
             self.store.toa_soan_snapshot())
         self.assertNotIn("truyen-x", stories)
@@ -937,6 +963,76 @@ class TestFinalLock(StoreFixture, _StoryHelper):
                          (403, "final_locked"))
         self.assertEqual(exc.detail.get("lock_reason"),
                          "final_locked_unrecognized")
+
+
+class TestRestoreSkipsFinalWhenDaXoaPB2_3(StoreFixture,
+                                          _StoryHelper):
+    """(08/12, PB2-3, phuong an (A) chu nhan chot 09:39) Vie c
+    da-xoa ma bang chung FINAL xuat hien SAU khi xoa mem thi
+    khoi phuc duoc (restore_task bo qua kiem FINAL khi viec
+    dang da-xoa); xoa han van bi chan 403 nhu cu."""
+
+    def _deleted_chapter_then_final(self, slug="truyen-y"):
+        """Xoa mem chuong khi chua co FINAL, roi gan file
+        *_FINAL.md + so MA-BAM-FINAL.md (mo phong probe R3
+        phan bien dot 2)."""
+        parent = self._task2(
+            "muse-chinh", "TOASOAN %s | Truyen Y" % slug,
+            "TONG-CHUONG: 2", ["muse-phu"], leader="muse-phu")
+        chapter = self._task2(
+            "muse-phu", "TOASOAN %s C001 VIET" % slug, "Viet",
+            ["muse-ba"], parent=parent["task_id"])
+        deleted, _ = self.store.delete_task(
+            chapter["task_id"], "owner", "owner", "xoa truoc",
+            client_key="pb23-del")
+        self.assertEqual(deleted["status"], "da-xoa")
+        final = self._attach2(
+            "muse-phu", chapter["task_id"],
+            "%s-chuong-001_FINAL.md" % slug, CHAPTER_TEXT)
+        sha = hashlib.sha256(
+            CHAPTER_TEXT.encode("utf-8")).hexdigest()
+        self._attach2(
+            "muse-chinh", parent["task_id"],
+            "%s-MA-BAM-FINAL.md" % slug,
+            "CHUONG 001 | %s | %s | %s | 2026-12-06T22:00:00+07:00"
+            " | muse-chinh"
+            % (final["file_id"], final["file_name"], sha))
+        return parent, chapter
+
+    def test_restore_da_xoa_after_final_appears_ok(self):
+        _parent, chapter = self._deleted_chapter_then_final()
+        restored, dup = self.store.restore_task(
+            chapter["task_id"], "owner", "owner",
+            client_key="pb23-res")
+        self.assertFalse(dup)
+        self.assertEqual(restored["status"], "moi")
+        self.assertEqual(
+            self.store.get_task(chapter["task_id"])["status"],
+            "moi")
+
+    def test_hard_delete_da_xoa_after_final_still_403(self):
+        _parent, chapter = self._deleted_chapter_then_final()
+        exc = self._err(lambda: self.store.hard_delete_task(
+            chapter["task_id"], "owner", "owner"))
+        self.assertEqual((exc.http_status, exc.error),
+                         (403, "final_locked"))
+        self.assertEqual(
+            self.store.get_task(chapter["task_id"])["status"],
+            "da-xoa")
+
+    def test_restore_then_delete_blocked_by_final_again(self):
+        # Sau khi khoi phuc, viec da song lai nen xoa mem lai
+        # bi chan FINAL nhu cu (kiem FINAL o delete_task
+        # khong doi) — khoi phuc khong phai la cach lach khoa.
+        _parent, chapter = self._deleted_chapter_then_final()
+        self.store.restore_task(
+            chapter["task_id"], "owner", "owner",
+            client_key="pb23-res2")
+        exc = self._err(lambda: self.store.delete_task(
+            chapter["task_id"], "owner", "owner", "xoa lai",
+            client_key="pb23-del2"))
+        self.assertEqual((exc.http_status, exc.error),
+                         (403, "final_locked"))
 
 
 class TestReaderDaXoa(StoreFixture, _StoryHelper):

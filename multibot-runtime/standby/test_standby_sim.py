@@ -54,6 +54,7 @@ from standby_common import (  # noqa: E402
     write_mode_state,
 )
 from standby_failback import (  # noqa: E402
+    HttpReceiverTarget,
     LocalPCReader,
     LocalStoreTarget,
     compute_delta,
@@ -832,6 +833,252 @@ class StandbySimTest(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_18_failback_owner_qua_http_receiver_that(self):
+        """PB2-1: failover -> thao tac tren viec do owner tao + viec
+        giao tu tai khoan khac + xac nhan cua owner tren LEADER ->
+        failback --live qua HTTP receiver THAT phai VERIFIED.
+        Kich ban y probe_http_owner.py + probe_status_owner.py cua
+        phan bien dot 2 (mini-receiver cua probe chi dong bang
+        receiver cu; day chay code receiver that)."""
+        sync_from_store(self.mirror, self.pc_store)
+        # Them viec giao tu muse-1996 (truoc failover) de kiem ca
+        # truong hop viec cua tai khoan khac hub bi owner sua.
+        t5, _ = self.pc_store.create_task(
+            "muse-1996", "Viec cua 1996", "Noi dung 1996", "viet",
+            ["muse-chinh"], "2027-06-01T00:00:00+07:00", "ck-sim-t5")
+        sync_from_store(self.mirror, self.pc_store)
+        atomic_write_json(PROBE_STATE_PATH, {
+            "boot_id": boot_id(), "consec_fail": 6, "consec_ok": 0,
+            "conclusion": "DOWN", "conclusion_at": now_iso(),
+            "last_probe_at": now_iso(),
+            "last_latest_seq": self.pc_store.latest_seq()})
+        result = do_failover(confirm="lenh test PB2-1 http")
+        self.assertTrue(result["ok"], result)
+        base_seq = result["base_seq"]
+        leader_store = center_store.CenterStore(LEADER_ROOT)
+        t1 = self.seed["t1"]["task_id"]
+        t2 = self.seed["t2"]["task_id"]
+        t3 = self.seed["t3"]["task_id"]
+        # 1. Owner tao viec moi tren LEADER.
+        t4, dup = leader_store.create_task(
+            "owner", "Viec moi do owner", "Noi dung moi", "viet",
+            ["muse-1996"], "2027-06-01T00:00:00+07:00",
+            "ck-sim-leader-t4-owner")
+        self.assertFalse(dup)
+        # 2. Owner sua tieu de + han viec t2 (assigned_from=owner).
+        task, dup = leader_store.update_task(
+            t2, "owner", "owner",
+            {"title": "Kiem chuong 2 (sua)",
+             "due_at": "2027-07-01T00:00:00+07:00"},
+            note=None, client_key="ck-sim-leader-u1-http")
+        self.assertFalse(dup)
+        self.assertEqual(task["title"], "Kiem chuong 2 (sua)")
+        # 3. Owner sua viec t5 (assigned_from=muse-1996).
+        task, dup = leader_store.update_task(
+            t5["task_id"], "owner", "owner",
+            {"title": "Viec cua 1996 (owner sua)"},
+            note=None, client_key="ck-sim-leader-u2-http")
+        self.assertFalse(dup)
+        # 4. Xoa mem + khoi phuc t3 (muse-chinh, doi chung).
+        task, dup = leader_store.delete_task(
+            t3, "muse-chinh", "assigned_from", "Ly do xoa thu",
+            client_key="ck-sim-leader-d1-http")
+        self.assertFalse(dup)
+        self.assertEqual(task["status"], "da-xoa")
+        task, dup = leader_store.restore_task(
+            t3, "muse-chinh", "assigned_from", note="Khoi phuc thu",
+            client_key="ck-sim-leader-r1-http")
+        self.assertFalse(dup)
+        self.assertEqual(task["status"], "moi")
+        # 5. Owner xac nhan t1 (da-bao-xong -> da-xac-nhan).
+        task, dup = leader_store.change_status(
+            t1, "da-xac-nhan", "owner", "owner", "Xac nhan xong",
+            "ck-sim-leader-s1-http")
+        self.assertFalse(dup)
+        self.assertEqual(task["status"], "da-xac-nhan")
+        # Dong bo event leader ve mirror.
+        since = self.mirror.max_seq()
+        items, latest, _floor = leader_store.get_feed(since, 100)
+        applied = self.mirror.apply_feed_page(
+            items, latest, 0, origin_hub=HUB_ID_STANDBY)
+        self.assertGreater(applied["applied"], 0)
+        delta = compute_delta(self.mirror, base_seq)
+        plan = plan_replay(self.mirror, delta)
+        self.assertEqual(plan["unreplayable"], [], plan)
+        server, port = self._start_real_receiver()
+        try:
+            cfg = self._http_receiver_config(port)
+            # Doi chung am: "owner" lam tai khoan tren URL van 404
+            # (sua khong phai bang cach nhan "owner" lam account).
+            status, body = self._post_json(
+                port, "/v1/center/owner/tasks/%s/update" % t2,
+                {"title": "Khong duoc", "client_key": "ck-neg-1"},
+                secret=cfg["push_secret"])
+            self.assertEqual(status, 404, body)
+            self.assertEqual(body.get("error"), "not_found")
+            # Marker replay voi actor sai mau -> 400 bad_replay_actor.
+            status, body = self._post_json(
+                port, "/v1/center/muse-chinh/tasks/%s/update" % t2,
+                {"title": "Khong duoc", "client_key": "ck-neg-2",
+                 "replay": {"seq": 1, "actor": "KHONG-CO"}},
+                secret=cfg["push_secret"])
+            self.assertEqual(status, 400, body)
+            self.assertEqual(body.get("error"), "bad_replay_actor")
+            # Marker voi actor dung mau nhung khong lien quan viec ->
+            # 403 not_assignee (nhu request thuong cua account la).
+            status, body = self._post_json(
+                port, "/v1/center/muse-chinh/tasks/%s/update" % t2,
+                {"title": "Khong duoc", "client_key": "ck-neg-3",
+                 "replay": {"seq": 1, "actor": "khong-co"}},
+                secret=cfg["push_secret"])
+            self.assertEqual(status, 403, body)
+            self.assertEqual(body.get("code"), "not_assignee")
+            import standby_sync
+            orig_full = standby_sync.full_resync
+            standby_sync.full_resync = self._local_realign
+            try:
+                live = do_failback(
+                    live=True,
+                    target=HttpReceiverTarget(cfg),
+                    reader=LocalPCReader(self.pc_store),
+                    config=cfg)
+            finally:
+                standby_sync.full_resync = orig_full
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(live["verdict"], "VERIFIED", live)
+        from standby_common import read_mode_state
+        self.assertEqual(read_mode_state()["mode"], "STANDBY")
+        got_t2 = self.pc_store.get_task(t2)
+        self.assertEqual(got_t2["title"], "Kiem chuong 2 (sua)")
+        self.assertEqual(got_t2["due_at"], "2027-07-01T00:00:00+07:00")
+        got_t5 = self.pc_store.get_task(t5["task_id"])
+        self.assertEqual(got_t5["title"], "Viec cua 1996 (owner sua)")
+        got_t3 = self.pc_store.get_task(t3)
+        self.assertEqual(got_t3["status"], "moi")
+        got_t1 = self.pc_store.get_task(t1)
+        self.assertEqual(got_t1["status"], "da-xac-nhan")
+        pc_t4_id = live["task_map"][t4["task_id"]]
+        got_t4 = self.pc_store.get_task(pc_t4_id)
+        self.assertEqual(got_t4["title"], "Viec moi do owner")
+        self.assertEqual(got_t4["assigned_from"], "owner")
+        # Khong co op nao loi trong replay log.
+        for entry in live["replay_log"]:
+            self.assertTrue(entry.get("ok"), entry)
+
+    def test_19_failback_due_qua_han_qua_http(self):
+        """PB2-2: han dat 'sau 3 giay' tren LEADER, ngu 4 giay roi
+        failback --live qua HTTP receiver that phai VERIFIED, PC giu
+        dung han cu (da o qua khu) — nhu probe_due_past.py."""
+        from datetime import datetime, timedelta, timezone
+        import time
+        sync_from_store(self.mirror, self.pc_store)
+        atomic_write_json(PROBE_STATE_PATH, {
+            "boot_id": boot_id(), "consec_fail": 6, "consec_ok": 0,
+            "conclusion": "DOWN", "conclusion_at": now_iso(),
+            "last_probe_at": now_iso(),
+            "last_latest_seq": self.pc_store.latest_seq()})
+        result = do_failover(confirm="lenh test PB2-2 http")
+        self.assertTrue(result["ok"], result)
+        base_seq = result["base_seq"]
+        leader_store = center_store.CenterStore(LEADER_ROOT)
+        t3 = self.seed["t3"]["task_id"]
+        due = (datetime.now(timezone.utc)
+               + timedelta(seconds=3)).isoformat()
+        task, dup = leader_store.update_task(
+            t3, "muse-chinh", "assigned_from", {"due_at": due},
+            note=None, client_key="ck-sim-leader-due-past")
+        self.assertFalse(dup)
+        self.assertEqual(task["due_at"], due)
+        time.sleep(4)
+        since = self.mirror.max_seq()
+        items, latest, _floor = leader_store.get_feed(since, 100)
+        applied = self.mirror.apply_feed_page(
+            items, latest, 0, origin_hub=HUB_ID_STANDBY)
+        self.assertGreater(applied["applied"], 0)
+        delta = compute_delta(self.mirror, base_seq)
+        plan = plan_replay(self.mirror, delta)
+        self.assertEqual([o["op"] for o in plan["ops"]], ["update"])
+        self.assertEqual(plan["unreplayable"], [], plan)
+        server, port = self._start_real_receiver()
+        try:
+            cfg = self._http_receiver_config(port)
+            import standby_sync
+            orig_full = standby_sync.full_resync
+            standby_sync.full_resync = self._local_realign
+            try:
+                live = do_failback(
+                    live=True,
+                    target=HttpReceiverTarget(cfg),
+                    reader=LocalPCReader(self.pc_store),
+                    config=cfg)
+            finally:
+                standby_sync.full_resync = orig_full
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(live["verdict"], "VERIFIED", live)
+        for entry in live["replay_log"]:
+            self.assertTrue(entry.get("ok"), entry)
+        self.assertEqual(self.pc_store.get_task(t3)["due_at"], due)
+
+    def _start_real_receiver(self):
+        """Chay receiver_main.py that tren localhost voi root PC gia.
+
+        Ghi secret trung tam gia (chi cho test) cho ca 4 tai khoan
+        (fetch+push) — receiver doi push secret that de xac thuc,
+        _center_create doi secret cua assignee. Tra (server, port);
+        test tu shutdown server trong finally.
+        """
+        import ipaddress
+        from pc.sync_receiver import receiver_main
+        secrets_dir = self.pc_root / "secrets"
+        secrets_dir.mkdir(parents=True, exist_ok=True)
+        for account in ("muse-chinh", "muse-1996", "muse-1992-a",
+                        "muse-buikhatnhu"):
+            for kind in ("fetch", "push"):
+                path = secrets_dir / (
+                    "center-%s.%s_secret" % (account, kind))
+                path.write_text(
+                    "fake-%s-%s-secret-test-only\n" % (account, kind))
+                os.chmod(path, 0o600)
+        networks = [ipaddress.ip_network("127.0.0.0/8"),
+                    ipaddress.ip_network("::1/128")]
+        ctx = receiver_main.ReceiverContext(
+            self.pc_root, networks, log_fn=lambda msg: None, min_gap=0)
+        server = receiver_main.make_server(ctx, "127.0.0.1", 0)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever,
+                                  daemon=True)
+        thread.start()
+        return server, port
+
+    def _http_receiver_config(self, port):
+        return {"receiver_endpoint": "http://127.0.0.1:%d" % port,
+                "push_secret": "fake-muse-chinh-push-secret-test-only",
+                "via_proxy": False,
+                "endpoint": "http://127.0.0.1:9",
+                "fetch_secret": "fake-fetch-secret-test-only"}
+
+    def _post_json(self, port, path, payload, secret=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            headers = {"Content-Type": "application/json"}
+            if secret is not None:
+                headers["Authorization"] = "Bearer %s" % secret
+            conn.request("POST", path, body=json.dumps(payload),
+                         headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8")
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                body = {"_raw": raw}
+            return resp.status, body
+        finally:
+            conn.close()
 
     def _local_realign(self, _config, _mirror, dry_run=False):
         # Xoa mirror, keo lai toan bo tu PC gia (thay cho HTTP).

@@ -204,7 +204,13 @@ class _Story:
         self.messages = []
 
 
-def _analyze(snapshot):
+def _analyze(snapshot, include_deleted=False):
+    """Suy truyen tu snapshot. Mac dinh (1.5.0, §3.2) truyen co
+    slug trong snapshot["deleted_stories"] bi loai khoi `stories`
+    (danh sach rieng xem deleted_stories_list). Duong bao ve FINAL
+    (locked_file_ids / protected_sets / kiem chan xoa viec) goi
+    voi include_deleted=True de tap khoa van bao phu ca truyen
+    da xoa — Q3 khong doi theo trang thai xoa mem."""
     tasks = [t for t in (snapshot.get("tasks") or [])
              if isinstance(t, dict)]
     messages = [m for m in (snapshot.get("messages") or [])
@@ -345,6 +351,47 @@ def _analyze(snapshot):
         story.file_messages = file_messages
         story.files_by_id = files_by_id
         story.tasks_by_id = tasks_by_id
+    if not include_deleted:
+        deleted = snapshot.get("deleted_stories") or {}
+        if deleted:
+            # (08/12, F5, §14.3) Loc muc "Chua nhan dien" thuoc cay
+            # truyen da xoa — truoc khi loai truyen khoi stories
+            # (can tree_task_ids con du): (a) task_id trong cay da
+            # xoa (bat viec con dat ten sai — van gan vao cay qua
+            # parent_task_id); (b) tieu de khop 1 trong 5 regex
+            # truyen voi slug da xoa (bat viec cong sai nguoi nhan
+            # / viec me khong nhan dien); (c) file ten bat dau bang
+            # "<slug>-" cua slug da xoa. Duong khoa FINAL
+            # (include_deleted=True) khong loc.
+            deleted_ids = set()
+            for slug in deleted:
+                story = stories.get(slug)
+                if story is not None:
+                    deleted_ids.update(story.tree_task_ids or set())
+            patterns = (PARENT_TITLE_RE, GATE_TITLE_RE,
+                        GIAN_KHUNG_TITLE_RE, CHAPTER_TITLE_RE,
+                        KIEM_LO_TITLE_RE)
+
+            def _thuoc_cay_da_xoa(entry):
+                if entry.get("kind") == "task":
+                    if entry.get("task_id") in deleted_ids:
+                        return True
+                    title = entry.get("label") or ""
+                    for pattern in patterns:
+                        match = pattern.match(title)
+                        if match and match.group(1) in deleted:
+                            return True
+                    return False
+                if entry.get("kind") == "file":
+                    label = entry.get("label") or ""
+                    return any(label.startswith(slug + "-")
+                               for slug in deleted)
+                return False
+
+            unrecognized = [entry for entry in unrecognized
+                            if not _thuoc_cay_da_xoa(entry)]
+        for slug in [s for s in stories if s in deleted]:
+            del stories[slug]
     return stories, unrecognized
 
 
@@ -767,8 +814,8 @@ def _continuity(story, highest_locked):
                                 if c[0] == number]) > 1}
 
 
-def _story_view(story):
-    ledger, ledger_broken, _locked = _ledger_state(story)
+def _story_view(story, snapshot=None):
+    ledger, ledger_broken, story_locked = _ledger_state(story)
     gates, gate_passed, gate_warnings = _gate_states(story)
     warnings = list(story.warnings) + gate_warnings
     if ledger_broken:
@@ -875,6 +922,27 @@ def _story_view(story):
             if account not in reported and account not in holders:
                 holders.append(account)
     child_used = len(story.children)
+    # (1.5.0, §3.5) delete_blocked CHI DE HIEN THI — reader tu tinh
+    # tu snapshot, khong goi store (tranh de quy vao ham khoa FINAL,
+    # R2). Kiem chan co hieu luc khi bam xoa van do store lam lai
+    # bang _toa_soan_final_blocked_locked trong delete_story.
+    delete_blocked = False
+    delete_block_reason = None
+    if gate_passed.get("C"):
+        delete_blocked, delete_block_reason = True, "gate_c"
+    elif story_locked:
+        delete_blocked, delete_block_reason = True, "final_in_ledger"
+    elif snapshot is not None:
+        locked_global = locked_file_ids(snapshot)
+        parent_file_ids = {
+            msg.get("file_id")
+            for msgs in (story.file_messages or {}).values()
+            for msg in msgs
+            if msg.get("task_id") == story.parent.get("task_id")
+            and msg.get("file_id")}
+        if parent_file_ids & locked_global:
+            delete_blocked, delete_block_reason = True, \
+                "final_attachment"
     return {
         "slug": story.slug,
         "title": story.title,
@@ -887,6 +955,8 @@ def _story_view(story):
         if total is not None else ("đã khóa %d chương" % locked_count),
         "gates": gates,
         "gate_passed": gate_passed,
+        "delete_blocked": delete_blocked,
+        "delete_block_reason": delete_block_reason,
         "chapters": chapters,
         "over_chapters": over,
         "continuity": continuity,
@@ -900,11 +970,46 @@ def _story_view(story):
     }
 
 
+def deleted_stories_list(snapshot):
+    """Danh sach truyen da xoa mem (1.5.0, §3.2): doc tu
+    snapshot["deleted_stories"] (registry), kem co parent_missing
+    khi parent_task_id khong con trong snapshot["tasks"]."""
+    registry = snapshot.get("deleted_stories") or {}
+    tasks_by_id = {}
+    for task in snapshot.get("tasks") or []:
+        if isinstance(task, dict) and task.get("task_id"):
+            tasks_by_id[task.get("task_id")] = task
+    out = []
+    for slug in sorted(registry):
+        entry = registry.get(slug) or {}
+        parent = tasks_by_id.get(entry.get("parent_task_id") or "")
+        title = slug
+        if parent:
+            title = (parent.get("title") or "").split(
+                "|", 1)[-1].strip() or slug
+        out.append({"slug": slug, "title": title,
+                    "deleted_by": entry.get("deleted_by"),
+                    "deleted_at": entry.get("deleted_at"),
+                    "reason": entry.get("reason"),
+                    "parent_task_id": entry.get("parent_task_id"),
+                    "parent_missing": parent is None})
+    return out
+
+
+def deleted_story_entry(snapshot, slug):
+    """Muc da xoa cua 1 slug, hoac None neu slug khong bi xoa."""
+    for entry in deleted_stories_list(snapshot):
+        if entry["slug"] == slug:
+            return entry
+    return None
+
+
 def list_stories(snapshot):
     stories, unrecognized = _analyze(snapshot)
-    views = [_story_view(story) for _slug, story in
+    views = [_story_view(story, snapshot) for _slug, story in
              sorted(stories.items())]
-    return {"stories": views, "unrecognized": unrecognized}
+    return {"stories": views, "unrecognized": unrecognized,
+            "deleted_stories": deleted_stories_list(snapshot)}
 
 
 def build_story_view(snapshot, slug):
@@ -912,7 +1017,7 @@ def build_story_view(snapshot, slug):
     story = stories.get(slug)
     if story is None:
         return None
-    return _story_view(story)
+    return _story_view(story, snapshot)
 
 
 def chapter_content(snapshot, slug, number, file_id=None):
@@ -922,7 +1027,7 @@ def chapter_content(snapshot, slug, number, file_id=None):
     story = stories.get(slug)
     if story is None:
         return None
-    view = _story_view(story)
+    view = _story_view(story, snapshot)
     chapter = None
     for item in view["chapters"] + view["over_chapters"]:
         if item["number"] == number:
@@ -955,7 +1060,7 @@ def chapter_content(snapshot, slug, number, file_id=None):
 def locked_file_ids(snapshot):
     """Tap file_id bi khoa xoa FINAL (F-09): moi file_id tung vao
     so hop le + file ten FINAL cua truyen da qua cong C."""
-    stories, _unrecognized = _analyze(snapshot)
+    stories, _unrecognized = _analyze(snapshot, include_deleted=True)
     locked = set()
     for story in stories.values():
         _ledger, _broken, ids = _ledger_state(story)
@@ -974,7 +1079,7 @@ def locked_file_ids(snapshot):
 def protected_sets(snapshot):
     """(task_ids, file_ids, story_count, candidate_count) duoc bao
     ve khoi luu tru/don kho/dat lai (F-11, muc 3.7)."""
-    stories, _unrecognized = _analyze(snapshot)
+    stories, _unrecognized = _analyze(snapshot, include_deleted=True)
     task_ids = set()
     file_ids = set()
     for story in stories.values():
@@ -997,8 +1102,11 @@ def protected_sets(snapshot):
 
 def count_waiting_gates(snapshot):
     stories, _unrecognized = _analyze(snapshot)
+    deleted = snapshot.get("deleted_stories") or {}
     count = 0
-    for story in stories.values():
+    for slug, story in stories.items():
+        if slug in deleted:
+            continue
         gates, _passed, _warnings = _gate_states(story)
         for code in GATE_ORDER:
             if gates[code]["state"] == "cho-chu-nhan":

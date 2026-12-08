@@ -99,13 +99,54 @@ def list_page_html(data, csrf_token, names, toa_soan_waiting=0):
             for u in unrecognized)
         unrec_html = ('<section class="ts-card"><h2>Chưa nhận diện</h2>'
                       "<ul>%s</ul></section>" % items)
+    # (1.5.0) Muc truyen da xoa mem: mac dinh an truyen da xoa khoi
+    # danh sach chinh; dong loc "Da xoa (N)" dan toi section nay.
+    deleted = data.get("deleted_stories") or []
+    deleted_html = ""
+    if deleted:
+        items = []
+        for entry in deleted:
+            if entry.get("parent_missing"):
+                # (08/12, F11) Link toi trang xac nhan rieng
+                # thay vi form POST 1 cu bam.
+                action = (
+                    '<p class="ts-meta">Việc mẹ đã bị xóa hẳn — '
+                    "không khôi phục được.</p>"
+                    '<p><a href="/toa-soan/%s/go-khoi-danh-sach">'
+                    "Gỡ khỏi danh sách</a></p>"
+                    % esc(entry["slug"]))
+            else:
+                action = (
+                    '<form method="post" action="/toa-soan/%s/'
+                    'khoi-phuc">'
+                    '<input type="hidden" name="csrf_token" value="%s">'
+                    "<button type=\"submit\">Khôi phục</button></form>"
+                    % (esc(entry["slug"]), esc(csrf_token)))
+            items.append(
+                '<li><a href="/toa-soan/%s">%s</a> — xóa bởi %s lúc '
+                "%s — lý do: %s%s</li>"
+                % (esc(entry["slug"]), esc(entry.get("title") or
+                                           entry["slug"]),
+                   esc(_name(names, entry.get("deleted_by"))),
+                   esc(_date_text(entry.get("deleted_at"))),
+                   esc(entry.get("reason") or "—"), action))
+        deleted_html = (
+            '<section class="ts-card" id="da-xoa"><h2>Đã xóa (%d)'
+            "</h2><ul>%s</ul></section>"
+            % (len(deleted), "".join(items)))
+    deleted_link = ""
+    if deleted:
+        deleted_link = (
+            '<p class="ts-actions"><a href="#da-xoa">Đã xóa (%d)</a>'
+            "</p>" % len(deleted))
     body = (
         '<div class="ts-page"><h1>Toà soạn</h1>'
         '<p class="ts-lead">Truyện đang chạy và đã bàn giao, trạng '
         "thái suy từ việc và file trong trung tâm.</p>"
         '<p class="ts-actions"><a class="btn" '
         'href="/toa-soan/y-tuong-moi">Ý tưởng mới</a></p>'
-        "%s%s</div>" % ("".join(cards), unrec_html))
+        "%s%s%s%s</div>" % (deleted_link, "".join(cards),
+                            deleted_html, unrec_html))
     return layout("Toà soạn", body, csrf_token=csrf_token,
                   active_nav="toa-soan",
                   toa_soan_waiting=toa_soan_waiting)
@@ -207,6 +248,31 @@ def detail_page_html(view, csrf_token, names, toa_soan_waiting=0):
         blockers_html = ('<section class="ts-card">'
                          "<h2>Đang chờ quyết / Điểm tắc</h2>"
                          "<p>Không có điểm tắc.</p></section>")
+    # (1.5.0) Section Xoa truyen — cuoi trang chi tiet. Truyen bi
+    # khoa FINAL: nut van hien nhung disabled kem ly do (khong an
+    # nut); truyen thuong: nut dan toi trang xac nhan rieng.
+    block_reason = view.get("delete_block_reason") or ""
+    if view.get("delete_blocked"):
+        reason_text = {
+            "gate_c": "Không xóa được truyện này vì đã qua cổng C.",
+            "final_in_ledger": ("Không xóa được truyện này vì đã có "
+                                "bản FINAL trong sổ mã băm."),
+            "final_attachment": ("Không xóa được truyện này vì file "
+                                 "đính kèm việc mẹ đã bị khóa FINAL."),
+        }.get(block_reason,
+              "Không xóa được truyện này vì đang bị khóa.")
+        delete_html = (
+            '<section class="ts-card"><h2>Xóa truyện</h2>'
+            "<p>%s</p>"
+            '<p><button type="button" disabled>Xóa truyện</button>'
+            "</p></section>" % esc(reason_text))
+    else:
+        delete_html = (
+            '<section class="ts-card"><h2>Xóa truyện</h2>'
+            "<p>Xóa mềm: truyện chỉ ẩn khỏi danh sách, việc, file "
+            "và sổ mã băm vẫn còn nguyên và khôi phục được.</p>"
+            '<p><a class="btn" href="/toa-soan/%s/xoa">Xóa truyện'
+            "</a></p></section>" % esc(view["slug"]))
     body = (
         '<div class="ts-page"><p><a class="ts-back" href="/toa-soan">'
         "← Danh sách truyện</a></p>"
@@ -220,16 +286,128 @@ def detail_page_html(view, csrf_token, names, toa_soan_waiting=0):
         '<th scope="col">Hạn</th><th scope="col">Việc</th>'
         '<th scope="col">File hiện hành</th>'
         '<th scope="col">Bản chốt</th></tr></thead>'
-        "<tbody>%s</tbody></table></div></section>%s%s</div>"
+        "<tbody>%s</tbody></table></div></section>%s%s%s</div>"
         % (esc(view["title"]),
            _chip(view["status_label"],
                  "ok" if view["status_label"] == "Đã bàn giao" else ""),
            _chip(view["progress_label"]),
            _warnings_html(view.get("warnings")),
            "".join(gates_html), "".join(rows),
-           continuity_html, blockers_html))
+           continuity_html, blockers_html, delete_html))
     return layout(view["title"], body, csrf_token=csrf_token,
                   active_nav="toa-soan",
+                  toa_soan_waiting=toa_soan_waiting)
+
+
+def deleted_story_page_html(entry, csrf_token, names,
+                            toa_soan_waiting=0):
+    """Trang chi tiet cua truyen da xoa mem (1.5.0, §5.2): mo link
+    truc tiep khong 404 — hien thong tin xoa + nut Khoi phuc (hoac
+    Go khoi danh sach khi viec me da bi xoa han)."""
+    if entry.get("parent_missing"):
+        # (08/12, F11) Link toi trang xac nhan rieng thay vi
+        # form POST 1 cu bam.
+        action = (
+            "<p>Việc mẹ đã bị xóa hẳn — không khôi phục được.</p>"
+            '<p><a href="/toa-soan/%s/go-khoi-danh-sach">'
+            "Gỡ khỏi danh sách</a></p>"
+            % esc(entry["slug"]))
+    else:
+        action = (
+            '<form method="post" action="/toa-soan/%s/khoi-phuc">'
+            '<input type="hidden" name="csrf_token" value="%s">'
+            "<button type=\"submit\">Khôi phục truyện</button></form>"
+            % (esc(entry["slug"]), esc(csrf_token)))
+    body = (
+        '<div class="ts-page"><p><a class="ts-back" href="/toa-soan">'
+        "← Danh sách truyện</a></p>"
+        "<h1>%s</h1>"
+        "<p>Truyện này đã xóa mềm.</p>"
+        '<p class="ts-meta">Xóa bởi %s lúc %s · Lý do: %s</p>'
+        "<p>Việc, file và sổ mã băm vẫn còn nguyên.</p>%s</div>"
+        % (esc(entry.get("title") or entry["slug"]),
+           esc(_name(names, entry.get("deleted_by"))),
+           esc(_date_text(entry.get("deleted_at"))),
+           esc(entry.get("reason") or "—"), action))
+    return layout(entry.get("title") or "Truyện đã xóa", body,
+                  csrf_token=csrf_token, active_nav="toa-soan",
+                  toa_soan_waiting=toa_soan_waiting)
+
+
+def story_purge_confirm_page_html(entry, csrf_token, names,
+                                  toa_soan_waiting=0):
+    """Trang xac nhan go muc mo coi khoi danh sach (08/12, F11):
+    nhu trang xac nhan xoa truyen — khong go 1 cu bam."""
+    body = (
+        '<div class="ts-page"><p><a class="ts-back" href="/toa-soan">'
+        "← Danh sách truyện</a></p>"
+        "<h1>Gỡ “%s” khỏi danh sách đã xóa?</h1>"
+        '<p class="ts-meta">Xóa bởi %s lúc %s · Lý do: %s</p>'
+        "<p>Việc mẹ đã bị xóa hẳn nên truyện này không khôi phục "
+        "được. Gỡ khỏi danh sách sẽ xóa dấu “đã xóa” và mở lại mã "
+        "truyện này cho truyện mới; không hoàn tác được.</p>"
+        '<form class="ts-form" method="post" action="/toa-soan/%s/'
+        'go-khoi-danh-sach">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label><input type="checkbox" name="confirm" value="yes"> '
+        "Tôi hiểu gỡ khỏi danh sách sẽ mở lại mã truyện này cho "
+        "truyện mới và không hoàn tác được.</label>"
+        '<button type="submit">Gỡ khỏi danh sách</button>'
+        "</form></div>"
+        % (esc(entry.get("title") or entry["slug"]),
+           esc(_name(names, entry.get("deleted_by"))),
+           esc(_date_text(entry.get("deleted_at"))),
+           esc(entry.get("reason") or "—"),
+           esc(entry["slug"]), esc(csrf_token)))
+    return layout(
+        "Gỡ khỏi danh sách — %s" % (entry.get("title")
+                                    or entry["slug"]),
+        body, csrf_token=csrf_token, active_nav="toa-soan",
+        toa_soan_waiting=toa_soan_waiting)
+
+
+def story_delete_confirm_page_html(view, stats, csrf_token, names,
+                                   toa_soan_waiting=0):
+    """Trang xac nhan xoa mem truyen (1.5.0, §5.3 — giu trang
+    xac nhan rieng theo quyet (3)): ten truyen, so chuong, so
+    viec con dang song, so file dinh kem, trang thai cong A/B/C
+    + ly do bat buoc + checkbox hieu ro."""
+    gates_text = "; ".join(
+        "%s: %s" % (code, view["gates"][code].get("label") or "")
+        for code in ("A", "B", "C"))
+    # (08/12, F10) Neu so dem co cong viec dat ten sai / cong
+    # sai nguoi nhan thi ghi ro de chu nhan thay so dem la du.
+    unrec_note = ""
+    if stats.get("unrecognized_tasks"):
+        unrec_note = (
+            '<p class="ts-meta">Trong đó có %d việc đặt tên sai / '
+            "cổng sai người nhận (vẫn thuộc truyện này).</p>"
+            % stats["unrecognized_tasks"])
+    body = (
+        '<div class="ts-page"><p><a class="ts-back" href="/toa-soan/%s">'
+        "← Chi tiết truyện</a></p>"
+        "<h1>Xóa truyện “%s”?</h1>"
+        '<p class="ts-meta">Số chương: %d · Việc con đang sống: %d · '
+        "File đính kèm: %d</p>"
+        '<p class="ts-meta">Cổng: %s</p>%s'
+        "<p>Truyện chỉ ẩn khỏi danh sách. Việc, file và sổ mã băm "
+        "vẫn còn nguyên và khôi phục được.</p>"
+        '<form class="ts-form" method="post" action="/toa-soan/%s/xoa">'
+        '<input type="hidden" name="csrf_token" value="%s">'
+        '<label for="ts-reason">Lý do xóa (bắt buộc)</label>'
+        '<textarea id="ts-reason" name="reason" maxlength="5000">'
+        "</textarea>"
+        '<label><input type="checkbox" name="confirm" value="yes"> '
+        "Tôi hiểu truyện chỉ ẩn khỏi danh sách, việc/file/sổ vẫn "
+        "còn và khôi phục được.</label>"
+        '<button type="submit">Xóa truyện</button>'
+        "</form></div>"
+        % (esc(view["slug"]), esc(view["title"]),
+           stats.get("chapters") or 0, stats.get("live_tasks") or 0,
+           stats.get("files") or 0, esc(gates_text), unrec_note,
+           esc(view["slug"]), esc(csrf_token)))
+    return layout("Xóa truyện — %s" % view["title"], body,
+                  csrf_token=csrf_token, active_nav="toa-soan",
                   toa_soan_waiting=toa_soan_waiting)
 
 

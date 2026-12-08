@@ -367,6 +367,34 @@ def prune_replies_file(path, max_age_days=PRUNE_MAX_AGE_DAYS, now=None,
             "unparseable_kept": unparseable}
 
 
+def _parse_replay_marker(payload):
+    """Doc marker replay tu hub phu (PB2-1/PB2-2, 08/12/2026).
+
+    Failback gui kem ``"replay": {"seq": <origin_seq>,
+    "actor": <nguoi lam goc>}`` trong body cac op viec (create /
+    status / update / delete / restore). Marker chi co y nghia khi
+    request da xac thuc bang push secret cua tai khoan tren URL —
+    tuc nguoi gui la hub phu dang phat lai event goc tren LEADER.
+    ``actor`` chi nhan "owner" hoac 1 account_id hop mau; gia tri
+    khac -> ValueError("bad_replay_actor"). ``seq`` neu co phai la
+    int, neu khong -> ValueError("bad_replay"). Khong co marker ->
+    (False, None): suy vai nhu cu, khong mien kiem han.
+    """
+    marker = payload.get("replay")
+    if marker is None:
+        return False, None
+    if not isinstance(marker, dict):
+        raise ValueError("bad_replay")
+    actor = marker.get("actor")
+    if actor is not None and actor != "owner" \
+            and not (isinstance(actor, str) and BOT_ID_RE.match(actor)):
+        raise ValueError("bad_replay_actor")
+    seq = marker.get("seq")
+    if seq is not None and not isinstance(seq, int):
+        raise ValueError("bad_replay")
+    return True, actor
+
+
 class ReceiverContext:
     """Trạng thái dùng chung của receiver: gốc dữ liệu, allowlist IP,
     tập dedupe theo bot, mốc giới hạn tốc độ, hàm log. Không giữ
@@ -829,9 +857,17 @@ def make_handler(ctx):
                     self._center_log(account_id, "tasks", 400)
                     return
             center = store.CenterStore(ctx.root)
+            # (PB2-1) Op replay: nguoi tao goc (actor) co the la
+            # "owner" hoac tai khoan khac hub — giu dung assigned_from
+            # goc tren LEADER thay vi ghi nhan tai khoan hub.
+            marker = self._replay_marker(account_id, payload)
+            if marker is None:
+                return
+            is_replay, actor = marker
+            caller = actor if (is_replay and actor) else account_id
             try:
                 task, duplicate = center.create_task(
-                    account_id, title, body, kind, assignees, due_at,
+                    caller, title, body, kind, assignees, due_at,
                     client_key,
                     parent_task_id=payload.get("parent_task_id"))
             except store.CenterError as exc:
@@ -863,12 +899,16 @@ def make_handler(ctx):
                 self._send_json(404, {"error": "task_not_found"})
                 self._center_log(account_id, "tasks", 404)
                 return
-            if account_id in store._as_assignee_list(
-                    task.get("assigned_to")):
-                role = "assigned_to"
-            elif account_id == task.get("assigned_from"):
-                role = "assigned_from"
-            else:
+            # (PB2-1) Op replay: suy vai tu actor goc (co the la
+            # "owner"), khong suy tu tai khoan hub tren URL.
+            marker = self._replay_marker(account_id, payload)
+            if marker is None:
+                return
+            is_replay, actor = marker
+            who = actor if (is_replay and actor) else account_id
+            role = self._role_from_actor(who, task, store,
+                                         status_first=True)
+            if role is None:
                 # (C-7, 22/11 — theo mau C3 cua FIXL) Them ma rieng
                 # "not_assignee" de phia Muse phan biet 403 nay voi
                 # cac 403 khac va bo dong (tai khoan khong con la
@@ -881,7 +921,7 @@ def make_handler(ctx):
                 return
             try:
                 task, duplicate = center.change_status(
-                    task_id, payload.get("to_status"), account_id, role,
+                    task_id, payload.get("to_status"), who, role,
                     note, payload.get("client_key"))
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)
@@ -892,24 +932,54 @@ def make_handler(ctx):
             self._center_log(account_id, "tasks", 200,
                              extra="duplicate=%s" % duplicate)
 
+        def _replay_marker(self, account_id, payload):
+            """Tra (is_replay, actor) hoac None neu marker sai (da tra 400)."""
+            try:
+                return _parse_replay_marker(payload)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                self._center_log(account_id, "tasks", 400,
+                                 extra="bad_replay")
+                return None
+
+        def _role_from_actor(self, who, task, store, status_first=False):
+            """(PB2-1) Suy vai store tu actor goc cua op replay.
+
+            ``who`` la actor trong marker replay (co the la "owner")
+            hoac tai khoan tren URL khi khong co marker. Thu tu suy
+            vai giu nhu cu: status kiem assigned_to truoc,
+            update/delete/restore kiem assigned_from truoc.
+            Tra "owner" / "assigned_from" / "assigned_to" / None."""
+            if who == "owner":
+                return "owner"
+            assignees = store._as_assignee_list(task.get("assigned_to"))
+            if status_first:
+                if who in assignees:
+                    return "assigned_to"
+                if who == task.get("assigned_from"):
+                    return "assigned_from"
+                return None
+            if who == task.get("assigned_from"):
+                return "assigned_from"
+            if who in assignees:
+                return "assigned_to"
+            return None
+
         def _center_task_role(self, account_id, task, store):
             """(1.4.0) Suy vai cho 3 route sua/xoa/khoi phuc: kiem
             assigned_from TRUOC assigned_to (§3.7) — tai khoan tu
             giao viec cho chinh minh van la nguoi giao, khong bi
             chan 403. Tra "assigned_from" / "assigned_to" / None."""
-            if account_id == task.get("assigned_from"):
-                return "assigned_from"
-            if account_id in store._as_assignee_list(
-                    task.get("assigned_to")):
-                return "assigned_to"
-            return None
+            return self._role_from_actor(account_id, task, store)
 
         def _center_task_update(self, account_id, task_id, payload,
                                 store):
             """POST /v1/center/<account>/tasks/<id>/update (1.4.0):
-            sua title/body/due_at. Chi assigned_from; assigned_to
-            -> 403 not_allowed_to_edit; khong phai 2 vai -> 403
-            not_assignee. R6 cho title/body/note."""
+            sua title/body/due_at. Chi assigned_from (hoac owner qua
+            marker replay, PB2-1); assigned_to -> 403
+            not_allowed_to_edit; khong phai 2 vai -> 403
+            not_assignee. R6 cho title/body/note. Op replay mien kiem
+            due_in_past (PB2-2)."""
             if not isinstance(task_id, str) \
                     or not store.TASK_ID_RE.match(task_id):
                 self._send_json(400, {"error": "bad_task_id"})
@@ -934,13 +1004,20 @@ def make_handler(ctx):
                 self._send_json(404, {"error": "task_not_found"})
                 self._center_log(account_id, "tasks", 404)
                 return
-            role = self._center_task_role(account_id, task, store)
+            # (PB2-1/PB2-2) Op replay: suy vai tu actor goc (co the
+            # la "owner") + mien kiem due_in_past khi phat lai.
+            marker = self._replay_marker(account_id, payload)
+            if marker is None:
+                return
+            is_replay, actor = marker
+            who = actor if (is_replay and actor) else account_id
+            role = self._role_from_actor(who, task, store)
             if role is None:
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_assignee"})
                 self._center_log(account_id, "tasks", 403)
                 return
-            if role != "assigned_from":
+            if role != "assigned_from" and role != "owner":
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_allowed_to_edit"})
                 self._center_log(account_id, "tasks", 403)
@@ -952,8 +1029,8 @@ def make_handler(ctx):
                 return
             try:
                 task, duplicate = center.update_task(
-                    task_id, account_id, role, fields, note,
-                    payload.get("client_key"))
+                    task_id, who, role, fields, note,
+                    payload.get("client_key"), replay=is_replay)
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)
                 return
@@ -966,7 +1043,8 @@ def make_handler(ctx):
         def _center_task_delete(self, account_id, task_id, payload,
                                 store):
             """POST /v1/center/<account>/tasks/<id>/delete (1.4.0):
-            xoa mem viec. Chi assigned_from; assigned_to -> 403
+            xoa mem viec. Chi assigned_from (hoac owner qua marker
+            replay, PB2-1); assigned_to -> 403
             not_allowed_to_delete. Ly do lay tu note/reason, bat
             buoc (store kiem note_required). R6 cho ly do."""
             if not isinstance(task_id, str) \
@@ -990,13 +1068,20 @@ def make_handler(ctx):
                 self._send_json(404, {"error": "task_not_found"})
                 self._center_log(account_id, "tasks", 404)
                 return
-            role = self._center_task_role(account_id, task, store)
+            # (PB2-1) Op replay: suy vai tu actor goc (co the la
+            # "owner"), khong suy tu tai khoan hub tren URL.
+            marker = self._replay_marker(account_id, payload)
+            if marker is None:
+                return
+            is_replay, actor = marker
+            who = actor if (is_replay and actor) else account_id
+            role = self._role_from_actor(who, task, store)
             if role is None:
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_assignee"})
                 self._center_log(account_id, "tasks", 403)
                 return
-            if role != "assigned_from":
+            if role != "assigned_from" and role != "owner":
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_allowed_to_delete"})
                 self._center_log(account_id, "tasks", 403)
@@ -1008,7 +1093,7 @@ def make_handler(ctx):
                 return
             try:
                 task, duplicate = center.delete_task(
-                    task_id, account_id, role, reason,
+                    task_id, who, role, reason,
                     payload.get("client_key"))
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)
@@ -1022,7 +1107,8 @@ def make_handler(ctx):
         def _center_task_restore(self, account_id, task_id, payload,
                                  store):
             """POST /v1/center/<account>/tasks/<id>/restore (1.4.0):
-            khoi phuc viec da-xoa. Chi assigned_from; assigned_to
+            khoi phuc viec da-xoa. Chi assigned_from (hoac owner qua
+            marker replay, PB2-1); assigned_to
             -> 403 not_allowed_to_restore. R6 cho note."""
             if not isinstance(task_id, str) \
                     or not store.TASK_ID_RE.match(task_id):
@@ -1043,13 +1129,20 @@ def make_handler(ctx):
                 self._send_json(404, {"error": "task_not_found"})
                 self._center_log(account_id, "tasks", 404)
                 return
-            role = self._center_task_role(account_id, task, store)
+            # (PB2-1) Op replay: suy vai tu actor goc (co the la
+            # "owner"), khong suy tu tai khoan hub tren URL.
+            marker = self._replay_marker(account_id, payload)
+            if marker is None:
+                return
+            is_replay, actor = marker
+            who = actor if (is_replay and actor) else account_id
+            role = self._role_from_actor(who, task, store)
             if role is None:
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_assignee"})
                 self._center_log(account_id, "tasks", 403)
                 return
-            if role != "assigned_from":
+            if role != "assigned_from" and role != "owner":
                 self._send_json(403, {"error": "forbidden",
                                       "code": "not_allowed_to_restore"})
                 self._center_log(account_id, "tasks", 403)
@@ -1061,7 +1154,7 @@ def make_handler(ctx):
                 return
             try:
                 task, duplicate = center.restore_task(
-                    task_id, account_id, role, note,
+                    task_id, who, role, note,
                     payload.get("client_key"))
             except store.CenterError as exc:
                 self._center_error(account_id, "tasks", exc)

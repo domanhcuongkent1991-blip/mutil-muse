@@ -27,7 +27,7 @@ CHANGELOG = (Path(__file__).resolve().parents[2]
 class TestTenVaPhienBan(unittest.TestCase):
     def test_hang_ten_va_phien_ban(self):
         self.assertEqual(ui_pages.APP_NAME, "Mutil Agent")
-        self.assertEqual(ui_pages.APP_VERSION, "1.4.0")
+        self.assertEqual(ui_pages.APP_VERSION, "1.5.0")
 
     def test_tieu_de_trinh_duyet_co_ten_app(self):
         html = ui_pages.layout("Test", "<p>x</p>", csrf_token="tok")
@@ -42,7 +42,7 @@ class TestTenVaPhienBan(unittest.TestCase):
         html = ui_pages.layout("Test", "<p>x</p>", csrf_token="tok")
         self.assertIn(
             '<span class="topbar-brand">Mutil Agent '
-            '<span class="topbar-version">· 1.4.0</span></span>', html)
+            '<span class="topbar-version">· 1.5.0</span></span>', html)
         self.assertIn('<span class="topbar-title">Test</span>', html)
         # Ten app dung truoc tieu de trang tren thanh tren.
         self.assertLess(html.index("topbar-brand"),
@@ -58,7 +58,7 @@ class TestTenVaPhienBan(unittest.TestCase):
     def test_cuoi_trang_cai_dat_co_phien_ban(self):
         html = ui_pages.ui_settings_page_html({}, "tok")
         self.assertIn(
-            '<p class="app-version">Mutil Agent · Phiên bản 1.4.0</p>',
+            '<p class="app-version">Mutil Agent · Phiên bản 1.5.0</p>',
             html)
         # Dong phien ban nam sau nhom cuoi (Link chung).
         self.assertLess(html.index('id="nhom-link-chung"'),

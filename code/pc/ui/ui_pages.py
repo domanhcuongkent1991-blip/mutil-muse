@@ -43,7 +43,7 @@ from pc.ui.ui_store import (
 # 04/12/2026). APP_VERSION là nguồn duy nhất cho số phiên bản
 # hiển thị trên giao diện; nhật ký thay đổi ở pc/ui/CHANGELOG.md.
 APP_NAME = "Mutil Agent"
-APP_VERSION = "1.4.0"  # (1.4.0, 07/12/2026) goi sua/xoa viec Toa soan
+APP_VERSION = "1.5.0"  # (1.5.0, 08/12/2026) goi xoa mem truyen Toa soan
 
 
 def _browser_title(title):
@@ -1669,7 +1669,7 @@ def center_overview_html(health):
 
 
 def center_task_row_html(task, account_names, now, orphan=False,
-                         suspended_count=0):
+                         suspended_count=0, deleted_story_slug=None):
     """1 dòng việc: tiêu đề cắt 40 ký tự + chip trạng thái/loại/
     người nhận + hạn + huy hiệu quá hạn. Việc mồ côi (Q-AM-06,
     ``orphan=True``) hiện nhắc "Cần chuyển tay" — chỉ là nhãn hiển thị,
@@ -1679,7 +1679,9 @@ def center_task_row_html(task, account_names, now, orphan=False,
     (``suspended_count`` > 0) hiện nhắc "N người đã ngưng — xem chi
     tiết". (Fix gop 21/11, S2-e — muc 19) Viec dang mo hien them
     ten tung nguoi CHUA bao xong ("Chưa báo: ...") — xem ai chua
-    tra loi ngay o danh sach, khong can mo tung trang chi tiet."""
+    tra loi ngay o danh sach, khong can mo tung trang chi tiet.
+    (08/12, F4) ``deleted_story_slug``: viec thuoc truyen da xoa
+    mem — hien chip "Truyện đã xóa mềm", khong tinh qua han."""
     title = preview_text(task.get("title") or "", 40)
     status = task.get("status") or ""
     kind = task.get("kind") or ""
@@ -1690,9 +1692,13 @@ def center_task_row_html(task, account_names, now, orphan=False,
         account_names.get(a, a) for a in assigned)
     due = parse_iso_to_epoch(task.get("due_at"))
     due_text = format_day_time(due) if due is not None else "chưa có hạn"
-    overdue = _center_task_overdue(task, now)
+    overdue = _center_task_overdue(task, now) \
+        and not deleted_story_slug
     overdue_chip = (
         ' <span class="chip red">Quá hạn</span>' if overdue else "")
+    deleted_chip = (
+        ' <span class="chip gray">Truyện đã xóa mềm</span>'
+        if deleted_story_slug else "")
     orphan_chip = (
         ' <span class="chip yellow">Cần chuyển tay</span>' if orphan else "")
     reported_chip = ""
@@ -1727,7 +1733,7 @@ def center_task_row_html(task, account_names, now, orphan=False,
         '<div class="%s">'
         '<div class="task-card-head">'
         '<span class="chip %s">%s</span>'
-        '<span class="chip gray">%s</span>%s%s%s%s'
+        '<span class="chip gray">%s</span>%s%s%s%s%s'
         '</div>'
         '<a class="task-title-link" href="/center/tasks/%s">'
         "<strong>%s</strong></a>"
@@ -1743,6 +1749,7 @@ def center_task_row_html(task, account_names, now, orphan=False,
         esc(CENTER_TASK_STATUS_LABELS.get(status, status)),
         esc(CENTER_TASK_KIND_LABELS.get(kind, kind)),
         overdue_chip,
+        deleted_chip,
         orphan_chip,
         reported_chip,
         suspended_note,
@@ -2039,7 +2046,7 @@ def center_fragment_html(tasks, accounts, health, filters,
                          account_names, now, orphan_task_ids=None,
                          partial_suspended=None, chat_unread_total=0,
                          chat_has_mention=False, csrf_token="",
-                         done_task_count=0):
+                         done_task_count=0, deleted_task_slugs=None):
     """Fragment tab Trung tâm (trong polling 5 giây): tổng quan ->
     danh sách việc (+ lọc) -> danh sách tài khoản -> dòng dẫn "Mở
     khung chat →". Khung chat + form tạo việc KHÔNG ở đây: khung chat
@@ -2051,11 +2058,14 @@ def center_fragment_html(tasks, accounts, health, filters,
     ngưng — xem chi tiết"."""
     orphan_ids = orphan_task_ids or set()
     partial = partial_suspended or {}
+    deleted_slugs = deleted_task_slugs or {}
     rows = "".join(
         center_task_row_html(
             task, account_names, now,
             orphan=task.get("task_id") in orphan_ids,
-            suspended_count=partial.get(task.get("task_id") or "", 0))
+            suspended_count=partial.get(task.get("task_id") or "", 0),
+            deleted_story_slug=deleted_slugs.get(
+                task.get("task_id") or ""))
         for task in tasks)
     if not rows:
         rows = ('<div class="notice">Chưa có việc nào khớp bộ lọc.</div>')
@@ -2948,7 +2958,18 @@ def center_create_form_html(assignable, csrf_token, error=None, values=None):
 def center_task_detail_html(task, messages, account_names, csrf_token,
                             assignable, now, report_match=None,
                             accounts=None, account_colors=None,
-                            children=None):
+                            children=None, deleted_story_slug=None):
+    """Trang chi tiết việc: toàn văn + history + tin gắn task_id
+    (chỉ lịch sử chat, không ô gửi) + nút thao tác theo trạng thái.
+
+    (v0.4.0) Việc chung: hiện trạng thái từng người làm việc
+    (``report_match``: {account_id: {"reported", "matched"}} — co
+    "bao cao chua khop" theo tung nguoi, §6.4; ``accounts``: dict
+    tai khoan de danh dau nguoi da ngung) + chip "x/y da bao xong"
+    + chuyen tay chon nhieu + nut "Dat han" khi chua co han.
+    (08/12, F4) ``deleted_story_slug``: viec thuoc truyen da xoa
+    mem — hien banner, an form doi trang thai + link doi han,
+    khong tinh qua han."""
     """Trang chi tiết việc: toàn văn + history + tin gắn task_id
     (chỉ lịch sử chat, không ô gửi) + nút thao tác theo trạng thái.
 
@@ -3053,7 +3074,8 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                len(assigned)))
     overdue_chip = (
         ' <span class="chip red">Quá hạn</span>'
-        if _center_task_overdue(task, now) else "")
+        if _center_task_overdue(task, now)
+        and not deleted_story_slug else "")
     # GC-E05: nut "Doi han" canh dong han (neo toi o "Han xong"
     # trong form "Sua viec" o muc Thao tac); chi hien khi viec da
     # co han va con sua duoc (moi/da-nhan/dang-lam). (P2-3,
@@ -3062,7 +3084,8 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
     # cu chi dan toi form chet.
     due_action = ""
     if task.get("due_at") is not None \
-            and status in ("moi", "da-nhan", "dang-lam"):
+            and status in ("moi", "da-nhan", "dang-lam") \
+            and not deleted_story_slug:
         due_action = ' <a href="#center-edit-due">Đổi hạn</a>'
     history_rows = ""
     for entry in task.get("history") or []:
@@ -3091,7 +3114,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
     if status not in CENTER_TERMINAL_STATUSES:
         task_id = esc(task.get("task_id") or "")
         forms = []
-        if status == "da-bao-xong":
+        if status == "da-bao-xong" and not deleted_story_slug:
             forms.append(
                 '<form class="inline" method="post" '
                 'action="/center/tasks/%s/status">'
@@ -3112,7 +3135,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                 '<div class="actions"><button type="submit">'
                 "Trả lại</button></div></form>"
                 % (task_id, esc(csrf_token)))
-        if status == "moi":
+        if status == "moi" and not deleted_story_slug:
             forms.append(
                 '<form method="post" action="/center/tasks/%s/status">'
                 '<input type="hidden" name="csrf_token" value="%s">'
@@ -3128,7 +3151,8 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
                 '<div class="actions"><button class="danger" '
                 'type="submit">Từ chối việc</button></div></form>'
                 % (task_id, esc(csrf_token)))
-        elif status in ("da-nhan", "dang-lam", "da-bao-xong"):
+        elif status in ("da-nhan", "dang-lam", "da-bao-xong") \
+                and not deleted_story_slug:
             forms.append(
                 '<form class="inline" method="post" '
                 'action="/center/tasks/%s/status">'
@@ -3213,6 +3237,16 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
             "Khôi phục việc</button></form>"
             ' <a href="/center/tasks/%s/hard-delete">Xóa hẳn…</a>'
             % (task_id, esc(csrf_token), task_id))
+    # (08/12, F4) Banner truyen da xoa mem — dat ngay sau the
+    # tieu de viec, truoc noi dung + thao tac.
+    banner = ""
+    if deleted_story_slug:
+        banner = (
+            '<div class="notice">Truyện này đã xóa mềm — việc đang '
+            "tạm dừng. Khôi phục truyện trước rồi mới đổi trạng thái "
+            'hay đổi hạn. <a href="/toa-soan/%s">Xem truyện đã xóa'
+            "</a>.</div>"
+            % esc(deleted_story_slug))
     body = (
         '<div class="gd3-page gd3-task-detail">'
         '<p><a href="/?tab=center">← Tab Trung tâm</a></p>'
@@ -3221,7 +3255,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
         '<div class="meta">%s%s%s · Loại: %s · Giao cho %s · Hạn %s%s · %s</div>'
         "</div>"
         '<div class="msg task-body-card"><div class="body">%s</div></div>'
-        "%s"
+        "%s%s"
         "<h2>Lịch sử đổi trạng thái</h2>%s"
         "<h2>Chat gắn việc này</h2>"
         # (v0.6.0, T3i — Q-V060-09) Trang chi tiet viec la trang doc
@@ -3244,6 +3278,7 @@ def center_task_detail_html(task, messages, account_names, csrf_token,
         due_action,
         esc(seen_text),
         esc(task.get("body") or ""),
+        banner,
         person_rows + actions,
         history_rows,
         chat_rows,
