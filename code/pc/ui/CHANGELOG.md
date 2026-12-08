@@ -16,6 +16,28 @@ commit của chính chuyến ghi vào hồ sơ chuyến và prompt áp gói
 khi đẩy; mục trong file này ghi nền code trước chuyến nếu mã
 commit của chuyến chưa có lúc soạn file.
 
+## 1.5.0 — 08/12/2026
+
+- Xóa mềm truyện Toà soạn (thiết kế đã kiểm chứng ĐẠT ngày
+  08/12/2026): nút "Xóa truyện" cuối trang chi tiết → trang xác
+  nhận riêng (lý do bắt buộc + checkbox) → truyện ẩn khỏi danh
+  sách, việc/file/sổ còn nguyên, khôi phục ở mục "Đã xóa" hoặc
+  trang chi tiết khi mở link trực tiếp. Chặn xóa khi truyện qua
+  cổng C hoặc có file FINAL đã vào sổ mã băm hợp lệ (file FINAL
+  chưa vào sổ thì không chặn); khôi phục không kiểm FINAL; việc
+  mẹ đã xóa hẳn thì mục đã xóa thành mồ côi, gỡ bằng nút "Gỡ khỏi
+  danh sách". Tạo truyện mới trùng slug đang bị xóa → 409.
+  Đồng bộ phía Muse hoãn sang gói sau: việc của truyện đã xóa
+  vẫn chạy tiếp phía Muse trong gói này (hành vi có chủ ý).
+  Chưa đẩy GitHub khi viết mục này.
+
+## 1.4.0 — 07/12/2026
+
+- Sửa/xóa việc Toà soạn: sửa trực tiếp tiêu đề/nội dung/hạn
+  (giữ slug và mã việc), xóa mềm việc rồi mới được xóa hẳn
+  (xác nhận 2 lớp), khóa FINAL chặn xóa việc. Code xong ngày
+  07/12/2026, giữ chưa đẩy chờ duyệt đẩy gộp cùng gói 1.5.0.
+
 ## 1.3.4 — 07/12/2026
 
 - Sửa nhãn thanh đáy mobile gãy 2 dòng (quyết chủ nhân 17:59 ngày

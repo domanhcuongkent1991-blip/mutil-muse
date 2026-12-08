@@ -101,6 +101,13 @@ _ROUTE_TOA_SOAN_DETAIL = re.compile(
     r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)$")
 _ROUTE_TOA_SOAN_CHAPTER = re.compile(
     r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)/chuong/([0-9]{3})$")
+# (1.5.0) Route xoa mem / khoi phuc / go muc mo coi cua truyen.
+_ROUTE_TOA_SOAN_STORY_DELETE = re.compile(
+    r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)/xoa$")
+_ROUTE_TOA_SOAN_STORY_RESTORE = re.compile(
+    r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)/khoi-phuc$")
+_ROUTE_TOA_SOAN_STORY_PURGE = re.compile(
+    r"^/toa-soan/([a-z0-9]+(?:-[a-z0-9]+)*)/go-khoi-danh-sach$")
 
 
 def _parse_int_pct(raw, field):
@@ -1071,6 +1078,26 @@ class UiApp:
         if match and request.method == "GET":
             return self._handle_toa_soan_chapter(
                 request, session, match.group(1), match.group(2))
+        # (1.5.0) Route xoa/khoi-phuc/go truyen: regex + nhanh moi
+        # (route detail khong khop /xoa — chua co nhanh thi ve
+        # _not_found, khong roi vao trang chi tiet, R1).
+        match = _ROUTE_TOA_SOAN_STORY_DELETE.match(path)
+        if match:
+            if request.method == "GET":
+                return self._handle_toa_soan_story_delete_confirm(
+                    request, session, match.group(1))
+            if request.method == "POST":
+                return self._handle_toa_soan_story_delete(
+                    request, session, match.group(1))
+            return self._method_not_allowed(session)
+        match = _ROUTE_TOA_SOAN_STORY_RESTORE.match(path)
+        if match:
+            return self._handle_toa_soan_story_restore(
+                request, session, match.group(1))
+        match = _ROUTE_TOA_SOAN_STORY_PURGE.match(path)
+        if match:
+            return self._handle_toa_soan_story_purge(
+                request, session, match.group(1))
         match = _ROUTE_TOA_SOAN_DETAIL.match(path)
         if match and request.method == "GET":
             return self._handle_toa_soan_detail(
@@ -1838,7 +1865,12 @@ class UiApp:
         việc (không đếm trên danh sách đã lọc)."""
         store = self._center_store()
         all_tasks = list(store.list_tasks().values())
-        counts = ui_store.count_center_tasks_by_account(all_tasks, now)
+        # (08/12, F4, §14.2) Viec thuoc truyen da xoa mem: khong
+        # dem mo / qua han, khong loc / sap xep theo qua han, dong
+        # viec hien chip "Truyện đã xóa mềm".
+        deleted_slugs = store.toa_soan_deleted_task_slugs()
+        counts = ui_store.count_center_tasks_by_account(
+            all_tasks, now, excluded_task_ids=set(deleted_slugs))
         tasks = all_tasks
         if params.get("status"):
             tasks = [t for t in tasks
@@ -1857,12 +1889,15 @@ class UiApp:
                      or query in (t.get("body") or "").lower()]
         if params.get("overdue"):
             tasks = [t for t in tasks
-                     if ui_pages._center_task_overdue(t, now)]
+                     if t.get("task_id") not in deleted_slugs
+                     and ui_pages._center_task_overdue(t, now)]
 
         def _sort_key(task):
             due = ui_store.parse_iso_to_epoch(task.get("due_at"))
             created = ui_store.parse_iso_to_epoch(task.get("created_at"))
-            return (0 if ui_pages._center_task_overdue(task, now) else 1,
+            overdue = task.get("task_id") not in deleted_slugs \
+                and ui_pages._center_task_overdue(task, now)
+            return (0 if overdue else 1,
                     due if due is not None else float("inf"),
                     -(created or 0))
 
@@ -1945,7 +1980,8 @@ class UiApp:
             chat_unread_total=sum(_chat_unread.values()),
             chat_has_mention=bool(_chat_mention),
             csrf_token=csrf_token,
-            done_task_count=done_task_count)
+            done_task_count=done_task_count,
+            deleted_task_slugs=deleted_slugs)
 
     def _center_chat_messages(self, chat_limit, room="chung",
                               before_seq=None, after_seq=None,
@@ -2635,12 +2671,40 @@ class UiApp:
             waiting = store.toa_soan_waiting_gates()
             self._toa_soan_waiting_cache = (seq, waiting)
             return waiting
+        except center_store.CenterError as exc:
+            # (08/12, F9) Registry truyen da xoa hong -> tra None
+            # de layout AN huy hieu "Cong cho" thay vi hien 0
+            # (0 = khong con cong nao cho: sai su that). KHONG
+            # cache None — sua registry tu sao luu khong doi seq
+            # nen lan goi sau phai tinh lai ngay.
+            if exc.error == "deleted_registry_broken":
+                return None
+            return 0
         except Exception:
             return 0
 
+    def _toa_soan_registry_error_page(self, session, exc, back=None):
+        """(1.5.0, §3.4) Trang loi 500 khi registry truyen da xoa
+        hong JSON — tra Response neu dung ma loi, None neu khong
+        phai loi registry (de lop goi raise tiep)."""
+        if isinstance(exc, center_store.CenterError) \
+                and exc.error == "deleted_registry_broken":
+            return self._center_error_page(
+                session, None,
+                "Không đọc được sổ truyện đã xóa, kiểm tra lại "
+                "file registry.", status=500,
+                back=back or "/toa-soan")
+        return None
+
     def _handle_toa_soan_list(self, request, session):
         from pc.ui import ui_toa_soan_pages
-        reader, snapshot = self._toa_soan_view()
+        try:
+            reader, snapshot = self._toa_soan_view()
+        except center_store.CenterError as exc:
+            page = self._toa_soan_registry_error_page(session, exc)
+            if page is not None:
+                return page
+            raise
         data = reader.list_stories(snapshot)
         page = ui_toa_soan_pages.list_page_html(
             data, session["csrf_token"], self._toa_soan_names(),
@@ -2649,9 +2713,25 @@ class UiApp:
 
     def _handle_toa_soan_detail(self, request, session, slug):
         from pc.ui import ui_toa_soan_pages
-        reader, snapshot = self._toa_soan_view()
+        try:
+            reader, snapshot = self._toa_soan_view()
+        except center_store.CenterError as exc:
+            page = self._toa_soan_registry_error_page(
+                session, exc, back="/toa-soan")
+            if page is not None:
+                return page
+            raise
         view = reader.build_story_view(snapshot, slug)
         if view is None:
+            # (1.5.0, §5.2) Phan biet "khong ton tai" (404) voi
+            # "da xoa mem" (trang da xoa + nut khoi phuc).
+            entry = reader.deleted_story_entry(snapshot, slug)
+            if entry is not None:
+                page = ui_toa_soan_pages.deleted_story_page_html(
+                    entry, session["csrf_token"],
+                    self._toa_soan_names(),
+                    toa_soan_waiting=self._toa_soan_waiting())
+                return self._with_security(Response.html(200, page))
             return self._not_found(session)
         page = ui_toa_soan_pages.detail_page_html(
             view, session["csrf_token"], self._toa_soan_names(),
@@ -2661,9 +2741,21 @@ class UiApp:
     def _handle_toa_soan_chapter(self, request, session, slug,
                                  number_text):
         from pc.ui import ui_toa_soan_pages
-        reader, snapshot = self._toa_soan_view()
+        try:
+            reader, snapshot = self._toa_soan_view()
+        except center_store.CenterError as exc:
+            page = self._toa_soan_registry_error_page(
+                session, exc, back="/toa-soan/%s" % slug)
+            if page is not None:
+                return page
+            raise
         view = reader.build_story_view(snapshot, slug)
         if view is None:
+            # (1.5.0, §5.2) Chuong cua truyen da xoa -> ve trang
+            # da xoa mem (khong 404); truyen khong ton tai -> 404.
+            if reader.deleted_story_entry(snapshot, slug) is not None:
+                return self._with_security(Response.redirect(
+                    "/toa-soan/%s" % slug))
             return self._not_found(session)
         number = int(number_text)
         chapter = None
@@ -2808,15 +2900,372 @@ class UiApp:
                 assigned_to=[values["leader"]],
                 leader_account=values["leader"], due_at=due_at,
                 client_key=client_key)
-        except center_store.CenterError:
+        except center_store.CenterError as exc:
+            # (1.5.0, §4.3) Map rieng slug_deleted — khong nuot
+            # thanh "Khong tao duoc viec, thu lai sau."; registry
+            # hong -> trang loi 500 ro ly do (§3.4).
+            if exc.error == "slug_deleted":
+                errors = {"title": (
+                    "Truyện này đang bị xóa mềm — khôi phục truyện "
+                    "cũ thay vì tạo mới.")}
+            elif exc.error == "duplicate_slug":
+                # (08/12, N1) Tao trung slug live da co.
+                errors = {"title": (
+                    "Tên truyện tạo trùng mã truyện đã có, "
+                    "hãy đổi tên truyện tạm.")}
+            elif exc.error == "client_key_conflict":
+                # (08/12, F8) Cung dedupe_token nhung noi dung
+                # khac (bam Back, sua roi gui lai): gui lai cung
+                # token khong bao gio thanh cong — bao ro huong
+                # xu ly thay vi "thu lai sau".
+                errors = {"title": (
+                    "Nội dung đã thay đổi sau lần gửi trước, "
+                    "tải lại trang rồi gửi lại.")}
+            elif exc.error == "deleted_registry_broken":
+                return self._center_error_page(
+                    session, None,
+                    "Không đọc được sổ truyện đã xóa, kiểm tra lại "
+                    "file registry.", status=500,
+                    back="/toa-soan/y-tuong-moi")
+            else:
+                errors = {"title": "Không tạo được việc, thử lại sau."}
             page = ui_toa_soan_pages.form_page_html(
                 accounts, session["csrf_token"], values=values,
-                errors={"title": "Không tạo được việc, thử lại sau."},
-                dedupe_token=values["dedupe_token"],
+                errors=errors, dedupe_token=values["dedupe_token"],
                 toa_soan_waiting=self._toa_soan_waiting())
             return self._with_security(Response.html(400, page))
         return self._with_security(Response.redirect(
             "/toa-soan/%s" % slug))
+
+    # -- xoa mem / khoi phuc truyen Toa soan (1.5.0) ------------------
+    def _toa_soan_story_stats(self, snapshot, slug):
+        """(1.5.0) So lieu cho trang xac nhan xoa: so viec con dang
+        song (con + cong) va so file dinh kem cua truyen.
+
+        (08/12, F10) Cong them viec LIVE trong `unrecognized`
+        thuoc cay slug nay (viec con dat ten sai / cong sai
+        nguoi nhan). Loai tru viec da dem trong children /
+        gate_tasks: viec con dat ten sai vua nam trong children
+        vua nam trong unrecognized nen chi dem 1 lan."""
+        from pc.center import toa_soan_reader
+        stories, unrecognized = toa_soan_reader._analyze(snapshot)
+        story = stories.get(slug)
+        if story is None:
+            return {"live_tasks": 0, "files": 0,
+                    "unrecognized_tasks": 0}
+        live = [t for t in story.children
+                if t.get("status")
+                not in toa_soan_reader.TERMINAL_STATUSES]
+        for group in story.gate_tasks.values():
+            live.extend(t for t in group
+                        if t.get("status")
+                        not in toa_soan_reader.TERMINAL_STATUSES)
+        counted_ids = {t.get("task_id") for t in story.children}
+        for group in story.gate_tasks.values():
+            counted_ids.update(t.get("task_id") for t in group)
+        tree_ids = getattr(story, "tree_task_ids", set()) or set()
+        tasks_by_id = {t.get("task_id"): t
+                       for t in snapshot.get("tasks") or []
+                       if isinstance(t, dict)}
+        title_res = (toa_soan_reader.PARENT_TITLE_RE,
+                     toa_soan_reader.GATE_TITLE_RE,
+                     toa_soan_reader.CHAPTER_TITLE_RE,
+                     toa_soan_reader.KIEM_LO_TITLE_RE,
+                     toa_soan_reader.GIAN_KHUNG_TITLE_RE)
+        extra = 0
+        for item in unrecognized:
+            if item.get("kind") != "task":
+                continue
+            task_id = item.get("task_id")
+            if not task_id or task_id in counted_ids:
+                continue
+            task = tasks_by_id.get(task_id)
+            if task is None:
+                continue
+            if task.get("status") \
+                    in toa_soan_reader.TERMINAL_STATUSES:
+                continue
+            title = task.get("title") or ""
+            if task.get("parent_task_id") in tree_ids:
+                extra += 1
+                continue
+            for pattern in title_res:
+                match = pattern.match(title)
+                if match and match.group(1) == slug:
+                    extra += 1
+                    break
+        return {"live_tasks": len(live) + extra,
+                "files": len(toa_soan_reader._story_files(story)),
+                "unrecognized_tasks": extra}
+
+    def _handle_toa_soan_story_delete_confirm(self, request, session,
+                                              slug):
+        """GET /toa-soan/<slug>/xoa (1.5.0) — trang xac nhan xoa mem
+        truyen. Truyen bi khoa FINAL -> trang loi neu ly do; truyen
+        da xoa roi -> ve trang da xoa mem."""
+        from pc.ui import ui_toa_soan_pages
+        try:
+            reader, snapshot = self._toa_soan_view()
+        except center_store.CenterError as exc:
+            page = self._toa_soan_registry_error_page(
+                session, exc, back="/toa-soan/%s" % slug)
+            if page is not None:
+                return page
+            raise
+        view = reader.build_story_view(snapshot, slug)
+        if view is None:
+            if reader.deleted_story_entry(snapshot, slug) is not None:
+                return self._with_security(Response.redirect(
+                    "/toa-soan/%s" % slug))
+            return self._not_found(session)
+        if view.get("delete_blocked"):
+            reason = {
+                "gate_c": "Truyện đã qua cổng C nên không xóa được.",
+                "final_in_ledger": ("Truyện đã có bản FINAL trong sổ "
+                                    "mã băm nên không xóa được."),
+                "final_attachment": ("File đính kèm việc mẹ đã bị "
+                                    "khóa FINAL nên không xóa được."),
+            }.get(view.get("delete_block_reason") or "",
+                  "Truyện này đang bị khóa nên không xóa được.")
+            return self._center_error_page(
+                session, None, reason, status=403,
+                back="/toa-soan/%s" % slug)
+        stats = self._toa_soan_story_stats(snapshot, slug)
+        stats["chapters"] = (len(view["chapters"])
+                             + len(view["over_chapters"]))
+        page = ui_toa_soan_pages.story_delete_confirm_page_html(
+            view, stats, session["csrf_token"], self._toa_soan_names(),
+            toa_soan_waiting=self._toa_soan_waiting())
+        return self._with_security(Response.html(200, page))
+
+    def _handle_toa_soan_story_delete(self, request, session, slug):
+        """POST /toa-soan/<slug>/xoa (1.5.0) — xoa mem truyen.
+        Ly do bat buoc + checkbox hieu ro + CSRF. Chi chu nhan
+        tren UI."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        reason = (request.form_value("reason") or "").strip()
+        if not reason:
+            return self._center_error_page(
+                session, None, "Xóa truyện cần ghi rõ lý do.",
+                back="/toa-soan/%s/xoa" % slug)
+        # (08/12, N6) Ly do qua 5000 ky tu: bao loi tieng Viet ro
+        # rang ngay o handler, khong de store nem ma tho
+        # note_too_long ra trang loi.
+        if len(reason) > center_store.MAX_NOTE_LEN:
+            return self._center_error_page(
+                session, None,
+                "Lý do quá dài, tối đa %d ký tự."
+                % center_store.MAX_NOTE_LEN,
+                back="/toa-soan/%s/xoa" % slug)
+        if request.form_value("confirm") != "yes":
+            return self._center_error_page(
+                session, None,
+                "Chưa tick xác nhận hiểu truyện chỉ ẩn khỏi danh "
+                "sách, việc/file/sổ vẫn còn và khôi phục được.",
+                back="/toa-soan/%s/xoa" % slug)
+        label = center_store.find_secret_like(reason)
+        if label is not None:
+            return self._center_error_page(
+                session, None,
+                "Lý do giống mẫu secret (%s) — không được ghi secret "
+                "(TS2)." % label,
+                back="/toa-soan/%s/xoa" % slug)
+        store = self._center_store()
+        try:
+            store.delete_story(slug, "owner", "owner", reason,
+                               client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            if exc.error == "already_deleted":
+                return self._with_security(Response.redirect(
+                    "/toa-soan/%s" % slug))
+            if exc.error == "story_not_found":
+                return self._not_found(session)
+            if exc.error == "deleted_registry_broken":
+                return self._center_error_page(
+                    session, None,
+                    "Không đọc được sổ truyện đã xóa, kiểm tra lại "
+                    "file registry.", status=500,
+                    back="/toa-soan/%s" % slug)
+            # (08/12, F7) Hien ly do RIENG theo tung truong hop
+            # (doc exc.detail["lock_reason"] nhu trang GET) thay
+            # vi mot cau chung cho moi truong hop FINAL.
+            lock_reason = (getattr(exc, "detail", None) or {}).get(
+                "lock_reason") or ""
+            key = (lock_reason or "final_locked") \
+                if exc.error == "final_locked" else exc.error
+            message = {
+                "gate_c": "Truyện đã qua cổng C nên không xóa được.",
+                "final_in_ledger": ("Truyện đã có bản FINAL trong sổ "
+                                    "mã băm nên không xóa được."),
+                "final_attachment": ("File đính kèm việc mẹ đã bị "
+                                    "khóa FINAL nên không xóa được."),
+                "final_locked": ("Truyện đã có bản FINAL / qua cổng C "
+                                 "nên không được xóa."),
+                "final_locked_unrecognized": ("Truyện không nhận diện "
+                    "được nên không xóa được — kiểm tra lại việc mẹ."),
+                "duplicate_slug": ("Có nhiều việc mẹ cùng mã truyện "
+                                   "— dọn trùng bằng tay rồi làm lại."),
+                # (08/12, N6) Luoi an toan: store van nem
+                # note_too_long neu ly do vuot gioi han.
+                "note_too_long": ("Lý do quá dài, tối đa %d ký tự."
+                                  % center_store.MAX_NOTE_LEN),
+            }.get(key, "Không xóa được truyện: %s" % exc.error)
+            return self._center_error_page(
+                session, None, message, status=exc.http_status,
+                back="/toa-soan/%s" % slug)
+        self._audit(request.client_ip, "toa_soan_story_delete", None,
+                    None, "da-xoa", "ok")
+        return self._with_security(Response.redirect("/toa-soan"))
+
+    def _handle_toa_soan_story_restore(self, request, session, slug):
+        """POST /toa-soan/<slug>/khoi-phuc (1.5.0) — khoi phuc
+        truyen da xoa mem. Chi chu nhan tren UI."""
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        note = request.form_value("note") or None
+        if note:
+            label = center_store.find_secret_like(note)
+            if label is not None:
+                return self._center_error_page(
+                    session, None,
+                    "Ghi chú giống mẫu secret (%s) — không được ghi "
+                    "secret (TS2)." % label,
+                    back="/toa-soan/%s" % slug)
+        # (08/12, N6) Ghi chu khoi phuc cung gioi han 5000 ky tu nhu
+        # ly do xoa — bao loi tieng Viet, khong de ma tho ra trang.
+        if note is not None and len(note) > center_store.MAX_NOTE_LEN:
+            return self._center_error_page(
+                session, None,
+                "Ghi chú quá dài, tối đa %d ký tự."
+                % center_store.MAX_NOTE_LEN,
+                back="/toa-soan/%s" % slug)
+        store = self._center_store()
+        try:
+            store.restore_story(slug, "owner", "owner", note,
+                                client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            if exc.error == "story_not_found":
+                return self._not_found(session)
+            if exc.error == "deleted_registry_broken":
+                return self._center_error_page(
+                    session, None,
+                    "Không đọc được sổ truyện đã xóa, kiểm tra lại "
+                    "file registry.", status=500,
+                    back="/toa-soan/%s" % slug)
+            if exc.error == "not_deleted":
+                # (08/12, N5) Khoi phuc idempotent: bam 2 lan (key
+                # moi moi POST) lan 2 ve trang chi tiet thay vi
+                # trang loi — nhu already_deleted o handler xoa.
+                # Chi redirect khi truyen dang song (da khoi phuc
+                # xong / chua bao gio bi xoa); slug la (khong co
+                # truyen) van giu trang loi 409 theo §4.4.
+                try:
+                    reader, snapshot = self._toa_soan_view()
+                    live = reader.build_story_view(snapshot, slug) \
+                        is not None
+                except Exception:
+                    live = False
+                if live:
+                    return self._with_security(Response.redirect(
+                        "/toa-soan/%s" % slug))
+            message = {
+                "not_deleted": "Chỉ khôi phục được truyện đã xóa mềm.",
+                "parent_task_not_found": ("Việc mẹ không còn nữa nên "
+                    "không khôi phục được truyện."),
+                "parent_deleted": ("Việc mẹ đang bị xóa mềm — khôi "
+                    "phục việc mẹ trước rồi khôi phục truyện."),
+                # (08/12, N2) Viec me khong con phan giai duoc
+                # thanh truyen nay truoc khi go registry.
+                "duplicate_slug": ("Truyện đang có nhiều việc mẹ cùng "
+                    "mã — dọn trùng rồi khôi phục lại."),
+                "parent_unrecognized": ("Việc mẹ không còn nhận diện "
+                    "được thành truyện này nên chưa khôi phục được."),
+                # (08/12, N6) Luoi an toan: store van nem
+                # note_too_long neu ghi chu vuot gioi han.
+                "note_too_long": ("Ghi chú quá dài, tối đa %d ký tự."
+                                  % center_store.MAX_NOTE_LEN),
+            }.get(exc.error,
+                  "Không khôi phục được truyện: %s" % exc.error)
+            return self._center_error_page(
+                session, None, message, status=exc.http_status,
+                back="/toa-soan/%s" % slug)
+        self._audit(request.client_ip, "toa_soan_story_restore", None,
+                    "da-xoa", None, "ok")
+        return self._with_security(Response.redirect(
+            "/toa-soan/%s" % slug))
+
+    def _handle_toa_soan_story_purge(self, request, session, slug):
+        """(1.5.0) Go muc registry mo coi (viec me da bi xoa han).
+        (08/12, F11) GET -> trang xac nhan rieng nhu trang xoa
+        truyen; POST yeu cau tick checkbox. Chi chu nhan."""
+        from pc.ui import ui_toa_soan_pages
+        if request.method == "GET":
+            try:
+                reader, snapshot = self._toa_soan_view()
+            except center_store.CenterError as exc:
+                page = self._toa_soan_registry_error_page(
+                    session, exc, back="/toa-soan")
+                if page is not None:
+                    return page
+                raise
+            entry = reader.deleted_story_entry(snapshot, slug)
+            if entry is None:
+                # Khong nam trong registry: truyen da song lai
+                # (ve trang chi tiet) hoac khong ton tai (404).
+                if reader.build_story_view(snapshot, slug) is not None:
+                    return self._with_security(Response.redirect(
+                        "/toa-soan/%s" % slug))
+                return self._not_found(session)
+            if not entry.get("parent_missing"):
+                return self._center_error_page(
+                    session, None,
+                    "Việc mẹ vẫn còn — chỉ gỡ được mục mồ côi khi "
+                    "việc mẹ đã bị xóa hẳn.", status=409,
+                    back="/toa-soan")
+            page = ui_toa_soan_pages.story_purge_confirm_page_html(
+                entry, session["csrf_token"], self._toa_soan_names(),
+                toa_soan_waiting=self._toa_soan_waiting())
+            return self._with_security(Response.html(200, page))
+        if request.method != "POST":
+            return self._method_not_allowed(session)
+        if not self._csrf_ok(request, session):
+            return self._csrf_error(session)
+        if request.form_value("confirm") != "yes":
+            return self._center_error_page(
+                session, None,
+                "Chưa tick xác nhận hiểu gỡ khỏi danh sách sẽ mở "
+                "lại mã truyện này cho truyện mới và không hoàn "
+                "tác được.",
+                back="/toa-soan/%s/go-khoi-danh-sach" % slug)
+        store = self._center_store()
+        try:
+            store.purge_deleted_story(slug, "owner", "owner",
+                                      client_key=secrets.token_hex(16))
+        except center_store.CenterError as exc:
+            if exc.error == "story_not_found":
+                return self._not_found(session)
+            if exc.error == "deleted_registry_broken":
+                return self._center_error_page(
+                    session, None,
+                    "Không đọc được sổ truyện đã xóa, kiểm tra lại "
+                    "file registry.", status=500,
+                    back="/toa-soan")
+            message = {
+                "not_deleted": "Chỉ gỡ được mục truyện đã xóa mềm.",
+                "parent_exists": ("Việc mẹ vẫn còn — chỉ gỡ được mục "
+                                  "mồ côi khi việc mẹ đã bị xóa hẳn."),
+            }.get(exc.error, "Không gỡ được mục: %s" % exc.error)
+            return self._center_error_page(
+                session, None, message, status=exc.http_status,
+                back="/toa-soan")
+        self._audit(request.client_ip, "toa_soan_story_purge", None,
+                    "da-xoa", None, "ok")
+        return self._with_security(Response.redirect("/toa-soan"))
 
     def _handle_center_task_detail(self, request, session, task_id):
         if request.method != "GET":
@@ -2851,7 +3300,11 @@ class UiApp:
                 account_colors=ui_store.center_chat_colors(
                     self.root),
                 children=[item for item in store.list_tasks().values()
-                          if item.get("parent_task_id") == task_id])))
+                          if item.get("parent_task_id") == task_id],
+                # (08/12, F4, §14.2) Viec thuoc truyen da xoa mem
+                # -> banner + an form doi trang thai / doi han.
+                deleted_story_slug=store.toa_soan_deleted_task_slugs(
+                ).get(task_id))))
 
     def _handle_center_task_status(self, request, session, task_id):
         if request.method != "POST":
@@ -2892,6 +3345,13 @@ class UiApp:
                 task_id, to_status, caller="owner", caller_role="owner",
                 note=note, client_key=secrets.token_hex(16))
         except center_store.CenterError as exc:
+            # (08/12, F4) Viec thuoc truyen da xoa mem: store chan
+            # 409 story_deleted — hien cau tieng Viet ro ly do.
+            if exc.error == "story_deleted":
+                return self._center_error_page(
+                    session, task_id,
+                    "Việc này thuộc truyện đã xóa mềm — khôi phục "
+                    "truyện trước rồi mới đổi trạng thái.")
             return self._center_error_page(
                 session, task_id,
                 "Không đổi được trạng thái: %s" % exc.error)
@@ -3021,6 +3481,9 @@ class UiApp:
                                             "của việc con."),
                 "bad_transition": ("Việc đã xong hoặc đã hủy nên "
                                    "không đổi được hạn."),
+                "story_deleted": ("Việc này thuộc truyện đã xóa mềm "
+                                  "— khôi phục truyện trước rồi mới "
+                                  "đổi hạn."),
             }.get(exc.error, "Không đặt được hạn: %s" % exc.error)
             return self._center_error_page(session, task_id, message)
         if old_due is None:
@@ -3080,6 +3543,12 @@ class UiApp:
             message = {
                 "slug_immutable": ("Không được đổi slug/mã truyện "
                                    "trong tiêu đề."),
+                # (08/12, N2) Doi tieu de thanh viec me trung slug
+                # dang bi xoa / da co viec me live.
+                "slug_deleted": ("Truyện này đang bị xóa mềm — khôi "
+                                 "phục truyện cũ thay vì tạo mới."),
+                "duplicate_slug": ("Đã có truyện khác cùng mã truyện "
+                                   "này."),
                 "task_closed": ("Việc đã báo xong hoặc đã đóng nên "
                                 "không sửa được — trả về Đang làm "
                                 "trước rồi sửa."),
@@ -3092,6 +3561,9 @@ class UiApp:
                 "note_required": ("Sửa tiêu đề việc mẹ Toà soạn cần "
                                   "ghi rõ lý do."),
                 "due_null_forbidden": "Không được xóa hạn xong về trống.",
+                "story_deleted": ("Việc này thuộc truyện đã xóa mềm "
+                                  "— khôi phục truyện trước rồi mới "
+                                  "đổi hạn."),
                 "client_key_conflict": ("Yêu cầu sửa này trùng khóa "
                                         "với nội dung khác."),
                 "blocked_secret_pattern": ("Nội dung giống mẫu secret "

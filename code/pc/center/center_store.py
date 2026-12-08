@@ -1033,6 +1033,13 @@ class CenterStore:
         # store.lock nhu moi ghi kho; TTL 90 giay do giao dien kiem
         # tra khi doc.
         self.typing_path = self.center_dir / "typing.json"
+        # (1.5.0) So dang ky truyen da xoa mem (thiet ke
+        # xoa-mem-truyen 08/12/2026 §3.1):
+        # toa_soan_deleted_stories.json trong cay data/center
+        # (sao luu hang ngay bao phu), {slug: {deleted_by,
+        # deleted_at, reason, parent_task_id}}.
+        self.deleted_stories_path = (
+            self.center_dir / "toa_soan_deleted_stories.json")
         self._repair_snapshot_on_startup()
 
     def _repair_snapshot_on_startup(self):
@@ -1427,6 +1434,15 @@ class CenterStore:
             elif kind in ("message_deleted", "file_deleted"):
                 item = {"seq": row["seq"], "at": row.get("at"),
                         "kind": kind, "record": row.get("record") or {}}
+            elif kind in ("story_deleted", "story_restored",
+                          "story_purged"):
+                # (1.5.0, §3.1/§8) Event truyen di qua feed nguyen
+                # kind, task_id None, record mang slug. Phia Muse
+                # chua tieu thu (§7, quyet (4)): fetcher gap kind
+                # la chi log roi bo, khong doi trang thai viec nao.
+                item = {"seq": row["seq"], "at": row.get("at"),
+                        "kind": kind, "task_id": None,
+                        "record": row.get("record") or {}}
             else:
                 continue
             out.append(item)
@@ -1440,10 +1456,15 @@ class CenterStore:
         participating = sum(1 for rec in accounts.values()
                             if rec.get("center_participating"))
         tasks = self.list_tasks()
+        # (08/12, F4, §14.2) Viec thuoc truyen da xoa mem khong
+        # tinh la viec mo / qua han nua.
+        deleted_ids = set(self.toa_soan_deleted_task_slugs())
         now = datetime.now(timezone.utc)
         open_tasks = 0
         overdue = 0
         for task in tasks.values():
+            if task.get("task_id") in deleted_ids:
+                continue
             if task.get("status") in TERMINAL_STATUSES:
                 continue
             open_tasks += 1
@@ -1555,6 +1576,41 @@ class CenterStore:
                     and item.get("parent_task_id") == parent_task_id)
                 if child_count >= MAX_CHILD_TASKS:
                     raise CenterError(400, "child_cap_reached")
+            # (1.5.0, §4.3 + 08/12, N1/N2) Chan tao viec me
+            # trung slug dang bi xoa mem HOAC trung slug live da
+            # co — chi khi tieu de khop PARENT_TITLE_RE; viec
+            # khong phai truyen khong bi anh huong. Duong chung
+            # nen bao ca UI lan receiver (cung di qua create_task).
+            reader = self._toa_soan_reader()
+            parent_match = reader.PARENT_TITLE_RE.match(title or "")
+            if parent_match:
+                self._check_parent_slug_available_locked(
+                    reader, tasks, parent_match.group(1))
+            # (08/12, F3, §14.1) Dong bang cay truyen da xoa mem:
+            # (a) viec con co parent_task_id tro ve cay da xoa
+            # (ke ca tieu de khong khop mau truyen); (b) viec
+            # cong / chuong / gian-khung / kiem-lo co tieu de
+            # khop slug trong registry. Viec me PARENT giu ma
+            # slug_deleted / duplicate_slug o tren, khong doi.
+            if parent_task_id is not None or parent_match is None:
+                deleted = \
+                    self._read_deleted_stories_best_effort_locked()
+                if deleted:
+                    if parent_task_id is not None:
+                        mapping = self._deleted_story_task_slugs(
+                            tasks, deleted, reader)
+                        if parent_task_id in mapping:
+                            raise CenterError(409, "story_deleted")
+                    if parent_match is None:
+                        for pattern in (
+                                reader.GATE_TITLE_RE,
+                                reader.GIAN_KHUNG_TITLE_RE,
+                                reader.CHAPTER_TITLE_RE,
+                                reader.KIEM_LO_TITLE_RE):
+                            match = pattern.match(title or "")
+                            if match and match.group(1) in deleted:
+                                raise CenterError(
+                                    409, "story_deleted")
             now = now_iso()
             task_id = "t-" + _secrets.token_hex(6)
             task = {
@@ -1659,14 +1715,41 @@ class CenterStore:
         tin giao-viec mang co ``orphan_repair`` (duong bu CHAN-1).
 
         Goi ham nay khi da chac chua co viec nao voi source_msg_id
-        nay (kiem tra o lop goi — ham khong tu kiem tra lai)."""
+        nay (kiem tra o lop goi — ham khong tu kiem tra lai).
+        (08/12, N2) Tieu de sinh tu tag khop PARENT_TITLE_RE thi
+        kiem slug nhu create_task: slug dang bi xoa / da co viec
+        me live -> raise CenterError(409, slug_deleted /
+        duplicate_slug). Lop goi truc tiep (create_task_from_tag)
+        de loi lan ra; cac diem goi phu (luu tin / rebuild) bat
+        rieng 2 ma nay va bo qua viec tao viec."""
         now = now_iso()
         task_id = "t-" + _secrets.token_hex(6)
         client_key = "tag:" + source_msg_id
+        title = self._tag_task_title(body)
+        reader = self._toa_soan_reader()
+        parent_match = reader.PARENT_TITLE_RE.match(title or "")
+        if parent_match:
+            self._check_parent_slug_available_locked(
+                reader, tasks, parent_match.group(1))
+        else:
+            # (08/12, F3, §14.1) Tag sinh ra viec cong / chuong /
+            # gian-khung / kiem-lo cua truyen da xoa mem -> chan
+            # nhu tao viec con (viec me PARENT giu ma slug_deleted
+            # o tren). Lop goi phu bat them ma nay nhu 2 ma kia.
+            deleted = self._read_deleted_stories_best_effort_locked()
+            if deleted:
+                for pattern in (
+                        reader.GATE_TITLE_RE,
+                        reader.GIAN_KHUNG_TITLE_RE,
+                        reader.CHAPTER_TITLE_RE,
+                        reader.KIEM_LO_TITLE_RE):
+                    match = pattern.match(title or "")
+                    if match and match.group(1) in deleted:
+                        raise CenterError(409, "story_deleted")
         task = {
             "schema_version": TASK_SCHEMA_VERSION,
             "task_id": task_id,
-            "title": self._tag_task_title(body),
+            "title": title,
             "body": body,
             "kind": "khac",
             "created_by": from_account,
@@ -1772,9 +1855,19 @@ class CenterStore:
             read_accounts(self.root))
         if not assignees:
             return None
-        _task, seq = self._create_tag_task_locked(
-            events, tasks, seq, message.get("from_account"), body,
-            msg_id, assignees, orphan_repair=True)
+        try:
+            _task, seq = self._create_tag_task_locked(
+                events, tasks, seq, message.get("from_account"), body,
+                msg_id, assignees, orphan_repair=True)
+        except CenterError as exc:
+            # (08/12, N2) Tag sinh ra viec me trung slug dang bi
+            # xoa / da co -> bo qua viec bu, tin van duoc luu.
+            # (08/12, F3) Them story_deleted: tag sinh ra viec
+            # con / cong cua truyen da xoa mem cung bo qua.
+            if exc.error in ("slug_deleted", "duplicate_slug",
+                             "story_deleted"):
+                return None
+            raise
         return seq
 
     def _assign_message_record(self, from_account, to_account, task_id,
@@ -1917,6 +2010,18 @@ class CenterStore:
                 if old_to == to_status:
                     return task, True
                 raise CenterError(409, "client_key_conflict")
+            # (08/12, F3, §14.1) Dong bang cay truyen da xoa mem:
+            # khong doi trang thai viec thuoc cay (ke ca duyet
+            # cong, ke ca claim moi cua dispatcher qua receiver).
+            # Dat sau vong dedupe de replay yeu cau truoc luc xoa
+            # van tra duplicate, khong bi chan oan. Khoi phuc
+            # truyen truoc roi doi trang thai lai.
+            deleted = self._read_deleted_stories_best_effort_locked()
+            if deleted:
+                mapping = self._deleted_story_task_slugs(
+                    tasks, deleted, self._toa_soan_reader())
+                if task_id in mapping:
+                    raise CenterError(409, "story_deleted")
             from_status = task.get("status")
             rules = TRANSITIONS.get((from_status, to_status))
             if not rules:
@@ -2214,7 +2319,16 @@ class CenterStore:
         hoac (b) chinh no la viec me TOASOAN khong duoc nhan dien
         (khong xac minh duoc truyen nao, khong dam chac an toan).
         Tra reason "final_locked_unrecognized" de lop goi bao ro
-        trong detail thay vi chan cam."""
+        trong detail thay vi chan cam.
+
+        (08/12, F7) Voi truyen da nhan dien, tra ly do RIENG theo
+        tung truong hop (cung thu tu uu tien voi reader
+        build_story_view §3.5): "gate_c" khi da qua cong C,
+        "final_in_ledger" khi co FINAL trong so hop le,
+        "final_attachment" khi file dinh kem cua chinh viec nam
+        trong tap khoa toan cuc (F-09). Ma loi o lop goi van la
+        "final_locked"; chi detail.lock_reason la ly do rieng de
+        UI hien dung cau."""
         reader = self._toa_soan_reader()
         snapshot = self._toa_soan_snapshot_locked(ledger_text_only=True)
         stories, _unrecognized = reader._analyze(snapshot)
@@ -2226,21 +2340,16 @@ class CenterStore:
             _ledger, _broken, story_locked = reader._ledger_state(story)
             story_locked = set(story_locked or set())
             if passed.get("C"):
-                final_re = reader._final_file_re(story.slug)
-                gian_re = reader._gian_khung_final_re(story.slug)
-                for item in story.files:
-                    name = item.get("file_name") or ""
-                    if final_re.match(name) or gian_re.match(name):
-                        story_locked.add(item.get("file_id"))
-            if passed.get("C") or story_locked:
-                return True, "final_locked"
+                return True, "gate_c"
+            if story_locked:
+                return True, "final_in_ledger"
             break
         locked_global = reader.locked_file_ids(snapshot)
         task_file_ids = {
             msg.get("file_id") for msg in snapshot.get("messages") or []
             if msg.get("task_id") == task_id and msg.get("file_id")}
         if task_file_ids & locked_global:
-            return True, "final_locked"
+            return True, "final_attachment"
         blocked, reason = self._toa_soan_unrecognized_final_locked(
             reader, snapshot, stories, task)
         if blocked:
@@ -2362,8 +2471,32 @@ class CenterStore:
                 continue
             if _is_final_name(meta.get("file_name")):
                 return True, "final_locked_unrecognized"
-        if reader.PARENT_TITLE_RE.match(title) \
-                and not task.get("parent_task_id"):
+        parent_match = reader.PARENT_TITLE_RE.match(title)
+        if parent_match and not task.get("parent_task_id"):
+            # (08/12, N1 — phan bien dot 2) Mien tru hep don
+            # trung slug: viec me la 1 trong >= 2 viec me du dieu
+            # kien (owner, khong parent_task_id) cung slug thi
+            # owner duoc xoa mem / xoa han 1 trong 2 de viec con
+            # lai nhan dien duoc. Chi chay SAU cac kiem bang chung
+            # FINAL o tren (co FINAL thi da chan, khong toi day).
+            # Dem ca viec da-xoa de duong xoa han sau xoa mem van
+            # mo (viec da xoa mem van la viec me khong nhan dien
+            # cho toi khi ban ghi bien mat).
+            slug = parent_match.group(1)
+            eligible = []
+            for item in snap_tasks.values():
+                if not isinstance(item, dict):
+                    continue
+                if item.get("parent_task_id"):
+                    continue
+                if reader._task_sender(item) != "owner":
+                    continue
+                item_match = reader.PARENT_TITLE_RE.match(
+                    item.get("title") or "")
+                if item_match and item_match.group(1) == slug:
+                    eligible.append(item)
+            if len(eligible) >= 2:
+                return False, None
             return True, "final_locked_unrecognized"
         return False, None
 
@@ -2444,7 +2577,7 @@ class CenterStore:
         return False
 
     def update_task(self, task_id, caller, caller_role, fields,
-                    note=None, client_key=None):
+                    note=None, client_key=None, replay=False):
         """(1.4.0) Sua viec — DUONG DUY NHAT doi due_at (§3.8).
 
         ``fields`` chi chua cac khoa co mat moi sua (title/body/
@@ -2456,7 +2589,13 @@ class CenterStore:
         (07/12, P2-1): the he reset ca tai lan xoa-mem/khoi-phuc
         gan nhat, khong chi tai lan tra lai. Tra ve
         (task, duplicate). ``client_key=None`` -> sinh khoa tam
-        (duong set_task_due cu, khong dedupe)."""
+        (duong set_task_due cu, khong dedupe).
+        (PB2-2, 08/12/2026) ``replay=True``: dang phat lai lich su
+        tu hub phu — mien kiem ``due_in_past`` vi han da hop le luc
+        sua tren LEADER, chi troi qua trong luc failover keo dai.
+        Cac kiem khac (dinh dang han, han me/con, task_closed...)
+        giu nguyen. Chi receiver goi voi replay=True khi co marker
+        replay da xac thuc (THIET-KE §6.1); duong thuong luon False."""
         if caller_role not in ("owner", "assigned_from"):
             raise CenterError(403, "forbidden",
                               code="not_allowed_to_edit")
@@ -2520,12 +2659,49 @@ class CenterStore:
                     events, task_id, "task_updated", client_key,
                     fingerprint, generation):
                 return task, True
+            # (08/12, F4, §14.2) Khong doi han viec thuoc truyen
+            # da xoa mem — chi chan khi han moi that su khac han
+            # cu (so theo PHUT, khong so epoch/giay: form "Sua
+            # viec" chi co do chinh xac phut nen gui lai han cu
+            # van lech vai chuc giay — so epoch se chan oan ca sua
+            # title/body khong doi han; doi han that su luon lech
+            # it nhat 1 phut nen van bi chan). Mien khi replay=True
+            # (phat lai lich su, nhu mien due_in_past cua PB2-2).
+            # Dat sau dedupe de replay yeu cau truoc luc xoa van
+            # tra duplicate.
+            if due_present and not replay:
+                old_due = parse_iso_timestamp(task.get("due_at"))
+                new_due_parsed = parse_iso_timestamp(new_due)
+                old_min = None if old_due is None else int(
+                    old_due.timestamp() // 60)
+                new_min = None if new_due_parsed is None else int(
+                    new_due_parsed.timestamp() // 60)
+                if old_min != new_min:
+                    deleted = \
+                        self._read_deleted_stories_best_effort_locked()
+                    if deleted:
+                        mapping = self._deleted_story_task_slugs(
+                            tasks, deleted, self._toa_soan_reader())
+                        if task_id in mapping:
+                            raise CenterError(409, "story_deleted")
             status = task.get("status")
             if status not in ("moi", "da-nhan", "dang-lam"):
                 raise CenterError(409, "task_closed")
             if "title" in fields:
                 self._check_title_slug(task, new_title)
                 from pc.center import toa_soan_reader as reader
+                # (08/12, N2) Viec thuong doi tieu de thanh viec
+                # me TOASOAN: chan khi slug dang bi xoa mem hoac
+                # da co viec me live khac. Ngoai le: chinh viec
+                # me cua truyen dang bi xoa duoc doi ten hien thi
+                # (giu slug — _check_title_slug da chan doi slug).
+                new_parent = reader.PARENT_TITLE_RE.match(
+                    new_title or "")
+                if new_parent:
+                    self._check_parent_slug_available_locked(
+                        reader, tasks, new_parent.group(1),
+                        allow_deleted_parent_task_id=task_id,
+                        exclude_task_id=task_id)
                 if reader.PARENT_TITLE_RE.match(task.get("title") or "") \
                         and not task.get("parent_task_id") \
                         and new_title != task.get("title") \
@@ -2534,7 +2710,10 @@ class CenterStore:
             now = now_iso()
             if due_present:
                 parsed = parse_iso_timestamp(new_due)
-                if parsed <= datetime.now(timezone.utc):
+                # (PB2-2) Replay phat lai lich su: han hop le luc sua
+                # tren LEADER, chi troi qua trong luc failover — mien
+                # kiem due_in_past, giu nguyen cac kiem han khac.
+                if not replay and parsed <= datetime.now(timezone.utc):
                     raise CenterError(400, "due_in_past")
                 parent_id = task.get("parent_task_id")
                 if parent_id:
@@ -2707,7 +2886,14 @@ class CenterStore:
         xoa (§5). Chi owner / assigned_from. Viec con mo coi
         (me khong con trong snapshot) -> 404 parent_task_not_found.
         Me khoi phuc trong khi con van da-xoa: cho phep, con o
-        lai da-xoa. Tra (task, duplicate)."""
+        lai da-xoa. (08/12, PB2-3, phuong an (A) chu nhan chot
+        09:39: restore_task KHONG kiem FINAL khi viec dang
+        da-xoa — khoi phuc khong pha huy, nhat quan quyet (2)
+        cho truyen (restore_story da bo kiem FINAL). Neu kiem
+        o day, viec da-xoa ma bang chung FINAL xuat hien sau
+        se ket vinh vien: khoi phuc 403 va xoa han cung 403.
+        Xoa han (hard_delete_task) van kiem FINAL nhu cu.)
+        Tra (task, duplicate)."""
         if caller_role not in ("owner", "assigned_from"):
             raise CenterError(403, "forbidden",
                               code="not_allowed_to_restore")
@@ -2743,12 +2929,11 @@ class CenterStore:
             parent_id = task.get("parent_task_id")
             if parent_id and parent_id not in tasks:
                 raise CenterError(404, "parent_task_not_found")
-            blocked, lock_reason = self._toa_soan_final_blocked_locked(
-                task, tasks)
-            if blocked:
-                raise CenterError(
-                    403, "final_locked",
-                    detail={"lock_reason": lock_reason})
+            # (08/12, PB2-3, phuong an (A)) KHONG kiem FINAL o day:
+            # duong nay chi chay khi viec dang da-xoa (kiem o
+            # tren), khoi phuc khong pha huy nen khong vi pham
+            # Q3. Xoa han van kiem FINAL nhu cu (xem
+            # hard_delete_task).
             now = now_iso()
             new_status = task.get("status_before_delete") or "moi"
             assignees = _as_assignee_list(task.get("assigned_to"))
@@ -2841,6 +3026,438 @@ class CenterStore:
             del tasks[task_id]
             self._write_tasks_locked(tasks)
             return removed
+
+    # -- xoa mem / khoi phuc truyen Toa soan (1.5.0) ------------------
+    def _read_deleted_stories_locked(self):
+        """Doc registry truyen da xoa mem (CHI goi khi da giu khoa).
+
+        (1.5.0, §3.4) Fail-closed: file chua co -> {}; JSON hop le
+        -> dict; file co nhung JSON hong / khong phai dict / muc
+        khong phai dict -> raise CenterError(500,
+        "deleted_registry_broken"). KHONG dung _read_json roi coi
+        nhu rong (fail-open lang le, R5)."""
+        if not self.deleted_stories_path.exists():
+            return {}
+        try:
+            with open(self.deleted_stories_path, "r",
+                      encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError, UnicodeDecodeError):
+            raise CenterError(500, "deleted_registry_broken")
+        if not isinstance(data, dict):
+            raise CenterError(500, "deleted_registry_broken")
+        for value in data.values():
+            if not isinstance(value, dict):
+                raise CenterError(500, "deleted_registry_broken")
+        return data
+
+    def _write_deleted_stories_locked(self, data):
+        _write_json_atomic(self.deleted_stories_path, data)
+
+    def toa_soan_deleted_stories(self):
+        """Ban sao registry truyen da xoa mem (cho UI + reader +
+        kiem slug o create_task)."""
+        with self._locked():
+            data = self._read_deleted_stories_locked()
+        return {slug: dict(entry) for slug, entry in data.items()}
+
+    @staticmethod
+    def _deleted_story_task_slugs(tasks, registry, reader):
+        """{task_id: slug} cho moi viec thuoc cay truyen da xoa mem.
+
+        (08/12, F3/F4/F5 — phan bien dot 2, §14.1) Thuan tuy:
+        khong doc file, khong giu khoa; CHI goi khi dang giu khoa.
+        (a) _analyze(include_deleted=True) tren snapshot toi thieu
+        -> tree_task_ids cua truyen co slug trong registry; (b)
+        quet tieu de 5 regex truyen khop slug trong registry (bat
+        viec cong sai nguoi nhan / viec me khong nhan dien ma
+        _analyze khong gan vao cay); (c) khep parent_task_id toi
+        fixpoint. Registry rong -> {} ngay, khong chay _analyze."""
+        if not registry:
+            return {}
+        snapshot = {
+            "tasks": [_normalize_task(t) for t in tasks.values()
+                      if isinstance(t, dict)],
+            "messages": [], "files": [],
+            "deleted_stories": registry}
+        stories, _unrecognized = reader._analyze(
+            snapshot, include_deleted=True)
+        out = {}
+        for slug, story in stories.items():
+            if slug not in registry:
+                continue
+            for task_id in story.tree_task_ids or set():
+                out[task_id] = slug
+        patterns = (reader.PARENT_TITLE_RE, reader.GATE_TITLE_RE,
+                    reader.GIAN_KHUNG_TITLE_RE, reader.CHAPTER_TITLE_RE,
+                    reader.KIEM_LO_TITLE_RE)
+        for task in tasks.values():
+            if not isinstance(task, dict):
+                continue
+            task_id = task.get("task_id")
+            if not task_id or task_id in out:
+                continue
+            title = task.get("title") or ""
+            for pattern in patterns:
+                match = pattern.match(title)
+                if match and match.group(1) in registry:
+                    out[task_id] = match.group(1)
+                    break
+        changed = True
+        while changed:
+            changed = False
+            for task in tasks.values():
+                if not isinstance(task, dict):
+                    continue
+                task_id = task.get("task_id")
+                if not task_id or task_id in out:
+                    continue
+                parent_id = task.get("parent_task_id")
+                if parent_id in out:
+                    out[task_id] = out[parent_id]
+                    changed = True
+        return out
+
+    def _read_deleted_stories_best_effort_locked(self):
+        """Doc registry, hong thi tra {} thay vi raise (CHI goi khi
+        da giu khoa). (08/12, F3/F4, §14.1) CHI dung cho kiem dong
+        bang cay da xoa: registry hong khong duoc lam vo toan bo
+        hub (moi change_status/create_task deu 500). Cac duong
+        truyen chinh thuc (delete/restore/purge, kiem slug_deleted
+        / duplicate_slug) van fail-closed 500 theo §3.4."""
+        try:
+            return self._read_deleted_stories_locked()
+        except CenterError:
+            return {}
+
+    def toa_soan_deleted_task_slugs(self):
+        """{task_id: slug} viec thuoc cay truyen da xoa mem (cho UI:
+        banner trang chi tiet, chip + dem tab Trung tam). Registry
+        hong -> {} (chi phuc vu hien thi/dem)."""
+        with self._locked():
+            tasks = self._read_tasks_locked()
+            registry = self._read_deleted_stories_best_effort_locked()
+            return self._deleted_story_task_slugs(
+                tasks, registry, self._toa_soan_reader())
+
+    def _check_parent_slug_available_locked(
+            self, reader, tasks, slug, allow_deleted_parent_task_id=None,
+            exclude_task_id=None):
+        """(08/12, N1/N2 — phan bien dot 2) Kiem slug truoc khi
+        tao / doi tieu de thanh viec me TOASOAN. CHI goi khi dang
+        giu khoa. Slug trong registry -> 409 slug_deleted (tru
+        viec me cua chinh truyen dang bi xoa, cho phep doi ten
+        hien thi giu slug); da co viec me live du dieu kien
+        (owner, khong parent_task_id) cung slug -> 409
+        duplicate_slug. Viec me cu dang da-xoa khong tinh la
+        live nen tao moi thay the duoc."""
+        deleted = self._read_deleted_stories_locked()
+        if slug in deleted:
+            if deleted[slug].get("parent_task_id") \
+                    != allow_deleted_parent_task_id:
+                raise CenterError(409, "slug_deleted")
+        for task in tasks.values():
+            if not isinstance(task, dict):
+                continue
+            if task.get("task_id") == exclude_task_id:
+                continue
+            if task.get("parent_task_id"):
+                continue
+            if reader._task_sender(task) != "owner":
+                continue
+            if task.get("status") in TERMINAL_STATUSES:
+                continue
+            match = reader.PARENT_TITLE_RE.match(
+                task.get("title") or "")
+            if match and match.group(1) == slug:
+                raise CenterError(409, "duplicate_slug")
+
+    def _resolve_story_parent_locked(self, tasks, slug):
+        """(1.5.0, §4.1) Phan giai viec me duy nhat cua slug, soi
+        dung tieu chi _analyze: ung vien tho khop PARENT_TITLE_RE;
+        du dieu kien = khong parent_task_id + nguoi giao la owner;
+        live = khong thuoc TERMINAL_STATUSES (fallback toan nhom
+        neu khong co live). Tra viec me duy nhat; loi theo bang
+        §4.4."""
+        reader = self._toa_soan_reader()
+        raw = []
+        for task in tasks.values():
+            if not isinstance(task, dict):
+                continue
+            match = reader.PARENT_TITLE_RE.match(
+                task.get("title") or "")
+            if match and match.group(1) == slug:
+                raw.append(task)
+        if not raw:
+            raise CenterError(404, "story_not_found")
+        eligible = [task for task in raw
+                    if not task.get("parent_task_id")
+                    and reader._task_sender(task) == "owner"]
+        if not eligible:
+            raise CenterError(403, "final_locked_unrecognized")
+        live = [task for task in eligible
+                if task.get("status") not in TERMINAL_STATUSES] \
+            or eligible
+        if len(live) > 1:
+            raise CenterError(409, "duplicate_slug")
+        return live[0]
+
+    @staticmethod
+    def _latest_story_event_seq(events, kind, slug):
+        """Seq cua event truyen kind cho truoc gan nhat cua slug,
+        hoac None. (1.5.0, R4) Moc the he dedupe cho chu ky
+        xoa -> khoi phuc, theo mau _latest_event_seq."""
+        latest = None
+        for row in events:
+            if row.get("kind") != kind:
+                continue
+            if (row.get("record") or {}).get("slug") != slug:
+                continue
+            seq = row.get("seq")
+            if isinstance(seq, int) \
+                    and (latest is None or seq > latest):
+                latest = seq
+        return latest
+
+    @staticmethod
+    def _dedupe_story_event(events, kind, slug, client_key,
+                            fingerprint, generation):
+        """(1.5.0, R4) Nhu _dedupe_task_event nhung quet theo
+        (kind, record.slug, client_key); event truyen khong co
+        task_id nen khong tai dung helper cu. Tra dong event
+        trung neu co, None neu khong; cung key + noi dung khac
+        -> 409 client_key_conflict."""
+        for row in events:
+            if row.get("kind") != kind:
+                continue
+            if (row.get("record") or {}).get("slug") != slug:
+                continue
+            if row.get("client_key") != client_key:
+                continue
+            if not isinstance(row.get("seq"), int) \
+                    or row["seq"] < generation:
+                continue
+            if row.get("fingerprint") == fingerprint:
+                return row
+            raise CenterError(409, "client_key_conflict")
+        return None
+
+    def delete_story(self, slug, caller, caller_role, reason,
+                     client_key=None):
+        """(1.5.0) Xoa mem truyen: chi an khoi danh sach, KHONG doi
+        trang thai bat ky viec nao (§2.2). Chi owner qua UI. Chan
+        FINAL theo vi ngu thu hep (§4, quyet (1)): qua cong C hoac
+        co file FINAL da vao so hop le. Tra (entry, duplicate)."""
+        if caller_role != "owner":
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_delete_story")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CenterError(400, "note_required")
+        if len(reason) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        if find_secret_like(reason) is not None:
+            raise CenterError(400, "blocked_secret_pattern")
+        reader = self._toa_soan_reader()
+        if not isinstance(slug, str) or not reader.SLUG_RE.match(slug):
+            raise CenterError(404, "story_not_found")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            registry = self._read_deleted_stories_locked()
+            seq, _floor = self._read_seq_locked(events)
+            # The he dedupe cua delete reset tai story_restored
+            # HOAC story_purged gan nhat (08/12, N3): purge dong
+            # han chu ky cu — xoa lai cung key sau purge la yeu
+            # cau moi, khong phai trung (mau P2-1 cua 1.4.0).
+            generation = max(
+                self._latest_story_event_seq(
+                    events, "story_restored", slug) or 0,
+                self._latest_story_event_seq(
+                    events, "story_purged", slug) or 0)
+            dup_row = self._dedupe_story_event(
+                events, "story_deleted", slug, client_key,
+                reason, generation)
+            if dup_row is not None:
+                if slug not in registry:
+                    # (08/12, N4) Append event da xong nhung ghi
+                    # registry crash truoc do -> ghi bu muc
+                    # registry tu ban ghi event roi moi tra trung.
+                    record = dup_row.get("record") or {}
+                    registry[slug] = {
+                        "deleted_by": record.get("by"),
+                        "deleted_at": dup_row.get("at"),
+                        "reason": record.get("reason"),
+                        "parent_task_id":
+                            record.get("parent_task_id")}
+                    self._write_deleted_stories_locked(registry)
+                return dict(registry.get(slug) or {}), True
+            if slug in registry:
+                raise CenterError(409, "already_deleted")
+            parent = self._resolve_story_parent_locked(tasks, slug)
+            blocked, lock_reason = \
+                self._toa_soan_final_blocked_locked(parent, tasks)
+            if blocked:
+                error = ("final_locked_unrecognized"
+                         if lock_reason == "final_locked_unrecognized"
+                         else "final_locked")
+                raise CenterError(
+                    403, error, detail={"lock_reason": lock_reason})
+            now = now_iso()
+            entry = {"deleted_by": caller, "deleted_at": now,
+                     "reason": reason,
+                     "parent_task_id": parent.get("task_id")}
+            # (08/12, N4) Append event TRUOC, ghi registry SAU
+            # (mau 1.4.0: delete_task append roi moi ghi tasks) —
+            # crash o giua chi de lai event ma registry chua doi
+            # (truyen van hien), khong dut chuoi bang chung.
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "story_deleted",
+                "client_key": client_key, "fingerprint": reason,
+                "record": {"slug": slug,
+                           "parent_task_id": parent.get("task_id"),
+                           "reason": reason, "by": caller},
+                "by": caller, "reason": reason})
+            registry[slug] = entry
+            self._write_deleted_stories_locked(registry)
+            return dict(entry), False
+
+    def restore_story(self, slug, caller, caller_role, note=None,
+                      client_key=None):
+        """(1.5.0) Khoi phuc truyen da xoa mem: go slug khoi
+        registry, truyen hien lai dung trang thai cu. KHONG kiem
+        FINAL (§4, quyet (2)). Tra (entry, duplicate)."""
+        if caller_role != "owner":
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_restore_story")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        if note is not None and not isinstance(note, str):
+            raise CenterError(400, "bad_note")
+        if isinstance(note, str) and len(note) > MAX_NOTE_LEN:
+            raise CenterError(400, "note_too_long")
+        if isinstance(note, str) \
+                and find_secret_like(note) is not None:
+            raise CenterError(400, "blocked_secret_pattern")
+        reader = self._toa_soan_reader()
+        if not isinstance(slug, str) or not reader.SLUG_RE.match(slug):
+            raise CenterError(404, "story_not_found")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            registry = self._read_deleted_stories_locked()
+            seq, _floor = self._read_seq_locked(events)
+            # The he dedupe cua restore reset tai story_deleted
+            # gan nhat (mau P2-1 cua 1.4.0).
+            generation = self._latest_story_event_seq(
+                events, "story_deleted", slug) or 0
+            dup_row = self._dedupe_story_event(
+                events, "story_restored", slug, client_key,
+                note or "", generation)
+            if dup_row is not None:
+                if slug in registry:
+                    # (08/12, N4) Append event da xong nhung go
+                    # registry crash truoc do -> go bu roi tra trung.
+                    del registry[slug]
+                    self._write_deleted_stories_locked(registry)
+                return dict(dup_row.get("record") or {}), True
+            entry = registry.get(slug)
+            if entry is None:
+                raise CenterError(409, "not_deleted")
+            parent_id = entry.get("parent_task_id")
+            if not parent_id or parent_id not in tasks:
+                # Giu nguyen muc registry (§4.2): go xong truyen
+                # van khong hien lai ma dau "da xoa" mat lang le.
+                raise CenterError(404, "parent_task_not_found")
+            parent = tasks[parent_id]
+            if parent.get("status") == "da-xoa":
+                # Giu nguyen muc registry (§4.2): khoi phuc viec
+                # me truoc (muc Viec da xoa, 1.4.0) roi khoi phuc
+                # truyen.
+                raise CenterError(409, "parent_deleted")
+            # (08/12, N2) Kiem lai viec me con phan giai duoc
+            # thanh truyen nay truoc khi go registry: trung slug
+            # (409 duplicate_slug), khong con viec me (404),
+            # khong nhan dien (403) thi giu registry; phan giai
+            # ra viec khac viec da ghi -> 409 parent_unrecognized.
+            resolved = self._resolve_story_parent_locked(tasks, slug)
+            if resolved.get("task_id") != parent_id:
+                raise CenterError(409, "parent_unrecognized")
+            now = now_iso()
+            # (08/12, N4) Append event TRUOC, go registry SAU
+            # (mau 1.4.0) — xem delete_story.
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "story_restored",
+                "client_key": client_key, "fingerprint": note or "",
+                "record": {"slug": slug, "parent_task_id": parent_id,
+                           "note": note, "by": caller},
+                "by": caller, "note": note})
+            del registry[slug]
+            self._write_deleted_stories_locked(registry)
+            return dict(entry), False
+
+    def purge_deleted_story(self, slug, caller, caller_role,
+                            client_key=None):
+        """(1.5.0) Go muc registry mo coi — viec me da bi xoa han
+        (§4.2). CHI go muc registry, khong phai xoa han truyen.
+        Tra (entry, duplicate)."""
+        if caller_role != "owner":
+            raise CenterError(403, "forbidden",
+                              code="not_allowed_to_purge_story")
+        if client_key is None:
+            client_key = _secrets.token_hex(16)
+        if not isinstance(client_key, str) or not client_key.strip():
+            raise CenterError(400, "missing_client_key")
+        reader = self._toa_soan_reader()
+        if not isinstance(slug, str) or not reader.SLUG_RE.match(slug):
+            raise CenterError(404, "story_not_found")
+        with self._locked():
+            events = self._read_events_locked()
+            tasks = self._read_tasks_locked()
+            registry = self._read_deleted_stories_locked()
+            seq, _floor = self._read_seq_locked(events)
+            generation = self._latest_story_event_seq(
+                events, "story_deleted", slug) or 0
+            dup_row = self._dedupe_story_event(
+                events, "story_purged", slug, client_key, "", generation)
+            if dup_row is not None:
+                entry = registry.get(slug)
+                if entry is not None:
+                    # (08/12, N4) Append event da xong nhung go
+                    # registry crash truoc do -> go bu (chi khi
+                    # viec me van khong con; viec me con thi event
+                    # purge cu da loi thoi, giu registry).
+                    parent_id = entry.get("parent_task_id")
+                    if not parent_id or parent_id not in tasks:
+                        del registry[slug]
+                        self._write_deleted_stories_locked(registry)
+                return dict(dup_row.get("record") or {}), True
+            entry = registry.get(slug)
+            if entry is None:
+                raise CenterError(409, "not_deleted")
+            parent_id = entry.get("parent_task_id")
+            if parent_id and parent_id in tasks:
+                raise CenterError(409, "parent_exists")
+            now = now_iso()
+            # (08/12, N4) Append event TRUOC, go registry SAU
+            # (mau 1.4.0) — xem delete_story.
+            seq += 1
+            self._append_event_locked(events, seq, {
+                "at": now, "kind": "story_purged",
+                "client_key": client_key, "fingerprint": "",
+                "record": {"slug": slug, "parent_task_id": parent_id,
+                           "reason": "parent_gone", "by": caller},
+                "by": caller, "reason": "parent_gone"})
+            del registry[slug]
+            self._write_deleted_stories_locked(registry)
+            return dict(entry), False
 
     def set_task_due(self, task_id, due_at, by="owner", allow_change=False):
         """Dat / doi han cho viec (Q-V040-3 + GC-E05).
@@ -3078,9 +3695,21 @@ class CenterStore:
                 assignees = self._filter_tag_assignees(
                     mentions, from_account, read_accounts(self.root))
                 if assignees:
-                    _task, seq = self._create_tag_task_locked(
-                        events, tasks, seq, from_account, body, msg_id,
-                        assignees)
+                    try:
+                        _task, seq = self._create_tag_task_locked(
+                            events, tasks, seq, from_account, body,
+                            msg_id, assignees)
+                    except CenterError as exc:
+                        # (08/12, N2) Tag sinh ra viec me trung
+                        # slug dang bi xoa / da co -> bo qua viec
+                        # tao viec, tin van duoc luu.
+                        # (08/12, F3) Them story_deleted: tag sinh
+                        # ra viec con / cong cua truyen da xoa mem
+                        # cung bo qua, tin van duoc luu.
+                        if exc.error not in ("slug_deleted",
+                                             "duplicate_slug",
+                                             "story_deleted"):
+                            raise
             return message, False
 
     @staticmethod
@@ -3811,6 +4440,13 @@ class CenterStore:
                     or now_meta.get("deleted") != item.get("deleted"):
                 item["changed"] = True
                 item["recomputed_sha256"] = None
+        # (1.5.0, §3.2) Tiem registry truyen da xoa vao snapshot
+        # huong UI. Registry hong -> raise 500 fail-closed (§3.4).
+        # KHONG tiem trong _toa_soan_snapshot_locked: ham khoa FINAL
+        # va _toa_soan_protected_locked dung ham do va se vo theo.
+        with self._locked():
+            snapshot["deleted_stories"] = \
+                self._read_deleted_stories_locked()
         return snapshot
 
     def _toa_soan_protected_locked(self):
@@ -3826,6 +4462,12 @@ class CenterStore:
         with self._locked():
             snapshot = self._toa_soan_snapshot_locked(
                 ledger_text_only=True)
+            # (1.5.0, §3.2) Tiem them o day vi ham nay dung snapshot
+            # thang tu _toa_soan_snapshot_locked, khong qua wrapper
+            # toa_soan_snapshot() — neu khong, huy hieu "Cong cho"
+            # van tinh truyen da xoa.
+            snapshot["deleted_stories"] = \
+                self._read_deleted_stories_locked()
         return reader.count_waiting_gates(snapshot)
 
     def delete_file_owner(self, file_id):
@@ -4143,9 +4785,22 @@ class CenterStore:
                     mentions, record.get("from_account"), accounts)
                 if not assignees:
                     continue
-                _task, seq = self._create_tag_task_locked(
-                    events, tasks, seq, record.get("from_account"),
-                    body, msg_id, assignees, orphan_repair=True)
+                try:
+                    _task, seq = self._create_tag_task_locked(
+                        events, tasks, seq, record.get("from_account"),
+                        body, msg_id, assignees, orphan_repair=True)
+                except CenterError as exc:
+                    # (08/12, N2) Tag sinh ra viec me trung slug
+                    # dang bi xoa / da co -> bo qua dong tin nay,
+                    # tiep tuc quet rebuild.
+                    # (08/12, F3) Them story_deleted: tag sinh ra
+                    # viec con / cong cua truyen da xoa mem cung
+                    # bo qua dong tin nay.
+                    if exc.error not in ("slug_deleted",
+                                         "duplicate_slug",
+                                         "story_deleted"):
+                        raise
+                    continue
                 have_source.add(msg_id)
                 tag_repaired += 1
             _floor = self._read_seq_locked(events)[1]

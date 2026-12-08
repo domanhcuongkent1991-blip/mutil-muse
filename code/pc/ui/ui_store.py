@@ -2463,19 +2463,25 @@ def append_audit_line(root, client_ip, action, bot_id, before, after,
         pass
 
 
-def count_center_tasks_by_account(tasks, now=None):
+def count_center_tasks_by_account(tasks, now=None,
+                                  excluded_task_ids=None):
     """Đếm việc/tài khoản từ danh sách việc (tasks_state.json qua
     CenterStore.list_tasks): {account_id: {"open": n, "overdue": n}}.
 
     "open" = trạng thái chưa xong (moi/da-nhan/dang-lam/da-bao-xong);
     "overdue" = open và now > due_at (TT5). Đếm trên hub, không đếm
     bản local phía Muse.
+    (08/12, F4) ``excluded_task_ids``: tập task_id không đếm (việc
+    thuộc truyện đã xóa mềm) — None = đếm như cũ.
     """
     if now is None:
         now = now_epoch()
+    excluded = excluded_task_ids or set()
     counts = {}
     for task in tasks or []:
         if not isinstance(task, dict):
+            continue
+        if task.get("task_id") in excluded:
             continue
         assigned = task.get("assigned_to")
         if isinstance(assigned, str):

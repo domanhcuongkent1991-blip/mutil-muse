@@ -30,6 +30,16 @@ Gioi han replay qua receiver (phan 3 §3.5, noi thang):
   -> POST .../tasks/<id>/update), xoa mem (task_deleted ->
   POST .../tasks/<id>/delete), khoi phuc (task_restored ->
   POST .../tasks/<id>/restore). Chi xoa han la chua replay duoc.
+- (PB2-1/PB2-2, 08/12/2026 — THIET-KE §6.1) Kenh replay dac
+  quyen: caller tren URL LUON la tai khoan hub (muse-chinh, tai
+  khoan duy nhat hub giu push secret); nguoi lam goc (actor — co
+  the la "owner") di kem trong body
+  ``"replay": {"seq": <origin_seq>, "actor": <actor>}`` de
+  receiver suy dung vai store ("owner" / assigned_from /
+  assigned_to). Op update co marker replay thi mien kiem
+  due_in_past (han hop le luc sua tren LEADER, chi troi qua trong
+  luc failover). LocalStoreTarget mo phong dung cong account +
+  suy vai nay (caller "owner" truc tiep -> 404 nhu receiver that).
 - Chi co tin `hoi`/`bao-cao` moi POST duoc; tin `giao-viec` do hub
   tu sinh o ca 2 ben (PC tu sinh lai khi tao viec) -> bo qua
   khi replay, khong tinh la thieu.
@@ -89,6 +99,22 @@ UNREPLAYABLE_FILE_DELETED = "file_deleted"
 
 def replay_client_key(origin_seq):
     return "standby-replay:%s:%d" % (HUB_ID_STANDBY, origin_seq)
+
+
+def _replay_marker(seq, actor):
+    """Marker replay gui kem body (THIET-KE §6.1, PB2-1/PB2-2).
+
+    ``{"seq": <seq goc tren LEADER>, "actor": <nguoi lam goc>}``.
+    ``actor`` chi gui kem khi co gia tri (vd "owner" hoac tai khoan
+    giao viec goc); khong co actor thi receiver suy vai tu tai khoan
+    tren URL nhu cu. Caller tren URL LUON la ACCOUNT_ID (tai khoan
+    hub — duy nhat hub giu push secret), khong lay assigned_from /
+    history by lam caller nua (tranh 404 "owner" + 401 sai secret).
+    """
+    marker = {"seq": seq}
+    if actor:
+        marker["actor"] = actor
+    return marker
 
 
 def build_multipart(file_name, data):
@@ -160,35 +186,52 @@ class HttpReceiverTarget:
             "/v1/center/%s/files" % caller, file_name, data)
         return res
 
-    def create_task(self, caller, payload):
+    def create_task(self, caller, payload, replay=None):
+        payload = dict(payload)
+        if replay is not None:
+            payload["replay"] = replay
         return self._post_json("/v1/center/%s/tasks" % caller, payload)
 
-    def change_status(self, caller, task_id, to_status, note, client_key):
+    def change_status(self, caller, task_id, to_status, note, client_key,
+                      replay=None):
+        payload = {"to_status": to_status, "note": note,
+                   "client_key": client_key}
+        if replay is not None:
+            payload["replay"] = replay
         return self._post_json(
             "/v1/center/%s/tasks/%s/status" % (caller, task_id),
-            {"to_status": to_status, "note": note,
-             "client_key": client_key})
+            payload)
 
-    def update_task(self, caller, task_id, fields, note, client_key):
+    def update_task(self, caller, task_id, fields, note, client_key,
+                    replay=None):
         """(1.4.0) POST .../tasks/<id>/update: sua title/body/due_at."""
         payload = dict(fields)
         if note is not None:
             payload["note"] = note
         payload["client_key"] = client_key
+        if replay is not None:
+            payload["replay"] = replay
         return self._post_json(
             "/v1/center/%s/tasks/%s/update" % (caller, task_id), payload)
 
-    def delete_task(self, caller, task_id, reason, client_key):
+    def delete_task(self, caller, task_id, reason, client_key,
+                    replay=None):
         """(1.4.0) POST .../tasks/<id>/delete: xoa mem -> da-xoa."""
+        payload = {"reason": reason, "client_key": client_key}
+        if replay is not None:
+            payload["replay"] = replay
         return self._post_json(
             "/v1/center/%s/tasks/%s/delete" % (caller, task_id),
-            {"reason": reason, "client_key": client_key})
+            payload)
 
-    def restore_task(self, caller, task_id, note, client_key):
+    def restore_task(self, caller, task_id, note, client_key,
+                     replay=None):
         """(1.4.0) POST .../tasks/<id>/restore: khoi phuc da-xoa."""
         payload = {"client_key": client_key}
         if note is not None:
             payload["note"] = note
+        if replay is not None:
+            payload["replay"] = replay
         return self._post_json(
             "/v1/center/%s/tasks/%s/restore" % (caller, task_id), payload)
 
@@ -201,11 +244,37 @@ class LocalStoreTarget:
 
     Mo phong ngu nghia receiver: dedupe client_key/msg_id, gioi han
     chuyen doi TRANSITIONS, file phai ton tai truoc khi tin tham chieu.
+    (PB2-1, 08/12/2026) Mo phong DUNG ca cong account cua receiver
+    that: caller tren URL phai co trong accounts.json (khong co ->
+    404 not_found — "owner" truc tiep KHONG qua duoc), vai store
+    suy tu actor trong marker replay, op update co marker thi mien
+    kiem due_in_past. Target cu tu suy vai "owner" cho caller
+    "owner" nen da che mat loi duong HTTP that (test_15 khong bat
+    duoc PB2-1) — khong duoc quay lai cach cu.
     """
 
     def __init__(self, store):
         self.store = store
         self.file_map = {}
+        self._accounts_cache = None
+
+    def _accounts(self):
+        """accounts.json cua PC gia (doc 1 lan, giong receiver doc
+        lai moi request nhung du cho test — file khong doi trong
+        luc test chay)."""
+        if self._accounts_cache is None:
+            from standby_common import load_center_store_module
+            cs = load_center_store_module()
+            self._accounts_cache = cs.read_accounts(self.store.root)
+        return self._accounts_cache
+
+    def _check_account(self, caller):
+        """404 neu caller khong phai tai khoan trong accounts.json
+        (nhu receiver that, dong 637-640). Tra dict loi hoac None."""
+        if caller not in self._accounts():
+            return {"ok": False, "status": 404,
+                    "body": {"error": "not_found"}, "duplicate": False}
+        return None
 
     def upload_file(self, caller, file_name, data):
         try:
@@ -221,10 +290,18 @@ class LocalStoreTarget:
                          "file_size": meta["file_size"]},
                 "duplicate": False}
 
-    def create_task(self, caller, payload):
+    def create_task(self, caller, payload, replay=None):
+        err = self._check_account(caller)
+        if err is not None:
+            return err
+        # (PB2-1) Nguoi tao goc (actor) co the la "owner" hoac tai
+        # khoan khac hub — giu dung assigned_from goc.
+        store_caller = caller
+        if replay and replay.get("actor"):
+            store_caller = replay["actor"]
         try:
             task, dup = self.store.create_task(
-                caller, payload.get("title"), payload.get("body"),
+                store_caller, payload.get("title"), payload.get("body"),
                 payload.get("kind"), payload.get("assigned_to"),
                 payload.get("due_at"), payload.get("client_key"))
         except Exception as exc:  # noqa: BLE001
@@ -235,26 +312,35 @@ class LocalStoreTarget:
         return {"ok": True, "status": 200,
                 "body": {"task_id": task["task_id"]}, "duplicate": dup}
 
-    def change_status(self, caller, task_id, to_status, note, client_key):
+    def change_status(self, caller, task_id, to_status, note, client_key,
+                      replay=None):
+        err = self._check_account(caller)
+        if err is not None:
+            return err
         task = self.store.get_task(task_id)
         if task is None:
             return {"ok": False, "status": 404,
                     "body": {"error": "task_not_found"}, "duplicate": False}
+        # (PB2-1) Vai suy tu actor goc trong marker replay (co the la
+        # "owner"), khong suy tu caller tren URL. Thu tu nhu receiver:
+        # assigned_to truoc, assigned_from sau.
+        who = replay.get("actor") if replay and replay.get("actor") \
+            else caller
         from standby_common import load_center_store_module
         cs = load_center_store_module()
         assignees = cs._as_assignee_list(task.get("assigned_to"))
-        if caller in assignees:
-            role = "assigned_to"
-        elif caller == task.get("assigned_from"):
-            role = "assigned_from"
-        elif caller == "owner":
+        if who == "owner":
             role = "owner"
+        elif who in assignees:
+            role = "assigned_to"
+        elif who == task.get("assigned_from"):
+            role = "assigned_from"
         else:
             return {"ok": False, "status": 403,
                     "body": {"error": "forbidden"}, "duplicate": False}
         try:
             task, dup = self.store.change_status(
-                task_id, to_status, caller, role, note, client_key)
+                task_id, to_status, who, role, note, client_key)
         except Exception as exc:  # noqa: BLE001
             status = getattr(exc, "http_status", 400)
             return {"ok": False, "status": status,
@@ -264,31 +350,47 @@ class LocalStoreTarget:
                 "body": {"task_id": task["task_id"],
                          "status": task["status"]}, "duplicate": dup}
 
-    def _role_for_update_delete_restore(self, caller, task):
-        """Vai cho 3 route 1.4.0: chi owner / assigned_from (nhu store)."""
-        if caller == "owner":
-            return "owner"
-        if caller == task.get("assigned_from"):
-            return "assigned_from"
+    def _role_for_update_delete_restore(self, caller, task, replay=None):
+        """Vai cho 3 route 1.4.0: chi owner / assigned_from (nhu store).
+
+        (PB2-1) Vai suy tu actor goc trong marker replay; caller
+        "owner" truc tiep KHONG duoc chap nhan (receiver that tra
+        404 truoc khi suy vai — xem _check_account)."""
+        who = replay.get("actor") if replay and replay.get("actor") \
+            else caller
+        if who == "owner":
+            return "owner", who
+        if who == task.get("assigned_from"):
+            return "assigned_from", who
         from standby_common import load_center_store_module
         cs = load_center_store_module()
-        if caller in cs._as_assignee_list(task.get("assigned_to")):
-            return "assigned_to"
-        return None
+        if who in cs._as_assignee_list(task.get("assigned_to")):
+            return "assigned_to", who
+        return None, who
 
-    def _call_task_method(self, method, caller, task_id, *args):
+    def _call_task_method(self, method, caller, task_id, *args,
+                          replay=None):
+        err = self._check_account(caller)
+        if err is not None:
+            return err
         task = self.store.get_task(task_id)
         if task is None:
             return {"ok": False, "status": 404,
                     "body": {"error": "task_not_found"}, "duplicate": False}
-        role = self._role_for_update_delete_restore(caller, task)
+        role, who = self._role_for_update_delete_restore(
+            caller, task, replay)
         if role is None:
             return {"ok": False, "status": 403,
                     "body": {"error": "forbidden"}, "duplicate": False}
         dup = False
         try:
+            kwargs = {}
+            # (PB2-2) Op update co marker replay thi mien kiem
+            # due_in_past (nhu receiver that).
+            if method == "update_task" and replay:
+                kwargs["replay"] = True
             task, dup = getattr(self.store, method)(
-                task_id, caller, role, *args)
+                task_id, who, role, *args, **kwargs)
         except Exception as exc:  # noqa: BLE001
             status = getattr(exc, "http_status", 400)
             return {"ok": False, "status": status,
@@ -298,17 +400,23 @@ class LocalStoreTarget:
                 "body": {"task_id": task["task_id"],
                          "status": task["status"]}, "duplicate": dup}
 
-    def update_task(self, caller, task_id, fields, note, client_key):
+    def update_task(self, caller, task_id, fields, note, client_key,
+                    replay=None):
         return self._call_task_method(
-            "update_task", caller, task_id, fields, note, client_key)
+            "update_task", caller, task_id, fields, note, client_key,
+            replay=replay)
 
-    def delete_task(self, caller, task_id, reason, client_key):
+    def delete_task(self, caller, task_id, reason, client_key,
+                    replay=None):
         return self._call_task_method(
-            "delete_task", caller, task_id, reason, client_key)
+            "delete_task", caller, task_id, reason, client_key,
+            replay=replay)
 
-    def restore_task(self, caller, task_id, note, client_key):
+    def restore_task(self, caller, task_id, note, client_key,
+                     replay=None):
         return self._call_task_method(
-            "restore_task", caller, task_id, note, client_key)
+            "restore_task", caller, task_id, note, client_key,
+            replay=replay)
 
     def post_message(self, caller, payload):
         try:
@@ -607,8 +715,12 @@ def execute_replay(target, plan, mirror):
             }
             if record.get("parent_task_id"):
                 payload["parent_task_id"] = record["parent_task_id"]
-            caller = record.get("assigned_from") or ACCOUNT_ID
-            res = target.create_task(caller, payload)
+            # (PB2-1) Caller tren URL luon la tai khoan hub; nguoi tao
+            # goc (co the la "owner") di kem trong marker replay de
+            # receiver giu dung assigned_from goc.
+            res = target.create_task(
+                ACCOUNT_ID, payload,
+                replay=_replay_marker(seq, record.get("assigned_from")))
             entry = {"seq": seq, "op": "create",
                      "task_id": event.get("task_id"),
                      "status": res.get("status"), "ok": res.get("ok"),
@@ -634,12 +746,14 @@ def execute_replay(target, plan, mirror):
             by = None
             if history and isinstance(history[-1], dict):
                 by = history[-1].get("by")
-            caller = by or ACCOUNT_ID
+            # (PB2-1) Caller tren URL luon la tai khoan hub; nguoi doi
+            # trang thai goc (co the la "owner") di kem trong marker.
             pc_task_id = task_map.get(event.get("task_id"),
                                      event.get("task_id"))
             res = target.change_status(
-                caller, pc_task_id, record.get("status"), "",
-                replay_client_key(seq))
+                ACCOUNT_ID, pc_task_id, record.get("status"), "",
+                replay_client_key(seq),
+                replay=_replay_marker(seq, by))
             entry = {"seq": seq, "op": "status",
                      "task_id": event.get("task_id"),
                      "pc_task_id": pc_task_id,
@@ -661,23 +775,25 @@ def execute_replay(target, plan, mirror):
             log.append(entry)
         elif op["op"] in ("update", "delete", "restore"):
             # 1.4.0: sua/xoa mem/khoi phuc di dung route receiver moi.
-            # Nguoi goi phai la assigned_from cua viec (nhu receiver
-            # kiem); lay tu ban ghi viec goc tren LEADER.
-            caller = record.get("assigned_from") or ACCOUNT_ID
+            # (PB2-1) Caller tren URL luon la tai khoan hub; nguoi
+            # giao goc (co the la "owner") di kem trong marker replay
+            # de receiver suy dung vai "owner". (PB2-2) Marker replay
+            # cung mien kiem due_in_past cho op update.
             pc_task_id = task_map.get(event.get("task_id"),
                                      event.get("task_id"))
+            replay = _replay_marker(seq, record.get("assigned_from"))
             if op["op"] == "update":
                 res = target.update_task(
-                    caller, pc_task_id, op["fields"], op.get("note"),
-                    replay_client_key(seq))
+                    ACCOUNT_ID, pc_task_id, op["fields"], op.get("note"),
+                    replay_client_key(seq), replay=replay)
             elif op["op"] == "delete":
                 res = target.delete_task(
-                    caller, pc_task_id, op["reason"],
-                    replay_client_key(seq))
+                    ACCOUNT_ID, pc_task_id, op["reason"],
+                    replay_client_key(seq), replay=replay)
             else:
                 res = target.restore_task(
-                    caller, pc_task_id, op.get("note"),
-                    replay_client_key(seq))
+                    ACCOUNT_ID, pc_task_id, op.get("note"),
+                    replay_client_key(seq), replay=replay)
             entry = {"seq": seq, "op": op["op"],
                      "task_id": event.get("task_id"),
                      "pc_task_id": pc_task_id,
